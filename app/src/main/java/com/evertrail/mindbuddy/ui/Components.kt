@@ -1,6 +1,7 @@
 package com.evertrail.mindbuddy.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -39,6 +40,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -55,6 +57,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -110,7 +113,7 @@ fun Page(
                 }
             }
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.headlineMedium)
+                Text(title, style = MaterialTheme.typography.headlineLarge)
                 if (subtitle != null) {
                     Text(
                         subtitle,
@@ -127,12 +130,21 @@ fun Page(
     }
 }
 
-/** Section heading: sentence case, ink, closer to its own items than the section above. */
+/** Optional leading mark for [SectionTitle]. One marked section per screen, at most. */
+enum class SectionMark { None, Sun, Dot, Sprout }
+
+/**
+ * Section heading: sentence case, ink, closer to its own items than the
+ * section above. [mark] adds a small garden signature — use Sun for the
+ * one section that carries the screen's amber, Dot/Sprout for quieter
+ * emphasis; leave None for ordinary sections.
+ */
 @Composable
 fun SectionTitle(
     text: String,
     modifier: Modifier = Modifier,
     trailing: String? = null,
+    mark: SectionMark = SectionMark.None,
 ) {
     Spacer(Modifier.height(MindSpacing.lg))
     Row(
@@ -140,7 +152,24 @@ fun SectionTitle(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(text, style = MaterialTheme.typography.titleSmall)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MindSpacing.xs),
+            modifier = Modifier.weight(1f),
+        ) {
+            when (mark) {
+                SectionMark.None -> Unit
+                SectionMark.Sun -> SunMark(size = 18.dp, breathing = false)
+                SectionMark.Dot -> Box(
+                    Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(MindTheme.colors.amber),
+                )
+                SectionMark.Sprout -> SproutAvatar(size = 26.dp, breathing = false)
+            }
+            Text(text, style = MaterialTheme.typography.titleMedium)
+        }
         if (trailing != null) {
             Text(
                 trailing,
@@ -279,7 +308,7 @@ fun PrimaryButton(
         ),
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = 56.dp)
             .pressFeedback(interaction),
     ) {
         Text(text, style = MaterialTheme.typography.labelLarge)
@@ -428,7 +457,11 @@ fun ProgressLine(
     }
 }
 
-/** Progress ring with optional centre label and amber end dot. */
+/**
+ * Progress ring with optional centre label and amber end dot. Draws in
+ * over ~700ms on entry (the arc sweeps from the top), then tracks
+ * changes at the same pace; static under reduced motion.
+ */
 @Composable
 fun ProgressRing(
     progress: Float,
@@ -439,10 +472,21 @@ fun ProgressRing(
     centerLabel: String? = null,
     contentDescription: String? = null,
 ) {
-    val animated = rememberAnimatedProgress(progress)
+    val reduced = rememberReducedMotion()
+    val animatable = remember { Animatable(0f) }
+    val target = progress.coerceIn(0f, 1f)
+    LaunchedEffect(target, reduced) {
+        if (reduced) animatable.snapTo(target)
+        else animatable.animateTo(
+            target,
+            tween(MindMotion.drawMs, easing = MindMotion.easing),
+        )
+    }
+    val animated = animatable.value
     val track = MindTheme.colors.hairline
     val fill = MaterialTheme.colorScheme.primary
     val amber = MindTheme.colors.amber
+    val surface = MaterialTheme.colorScheme.surface
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -468,13 +512,13 @@ fun ProgressRing(
                 val angle = Math.toRadians((-90f + 360f * animated).toDouble())
                 val r = arcSize.width / 2f
                 val c = Offset(this.size.width / 2f, this.size.height / 2f)
-                drawCircle(
-                    amber, radius = 4.dp.toPx(),
-                    center = Offset(
-                        c.x + (r * kotlin.math.cos(angle)).toFloat(),
-                        c.y + (r * kotlin.math.sin(angle)).toFloat(),
-                    ),
+                val dotC = Offset(
+                    c.x + (r * kotlin.math.cos(angle)).toFloat(),
+                    c.y + (r * kotlin.math.sin(angle)).toFloat(),
                 )
+                // Paper halo so the amber dot reads against track and fill alike.
+                drawCircle(surface, radius = 5.5.dp.toPx(), center = dotC)
+                drawCircle(amber, radius = 4.dp.toPx(), center = dotC)
             }
         }
         if (centerLabel != null) {
@@ -524,22 +568,29 @@ fun EmptyState(
     Column(
         modifier
             .fillMaxWidth()
-            .padding(vertical = MindSpacing.xl),
+            .padding(vertical = MindSpacing.xl)
+            .entrance(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (icon != null) {
             IconChip(icon, containerSize = 56.dp, iconSize = MindIconSize.large)
         } else {
-            SproutIllustration(Modifier.size(88.dp))
+            SproutIllustration(Modifier.size(96.dp))
         }
         Spacer(Modifier.height(MindSpacing.md))
-        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+        )
         if (message != null) {
             Spacer(Modifier.height(MindSpacing.xxs))
             Text(
                 message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MindTheme.colors.textMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = MindSpacing.lg),
             )
         }
         if (actionLabel != null && onAction != null) {
@@ -643,4 +694,139 @@ fun badgeRes(resName: String): Int = when (resName) {
     "badge_mind_master_l2" -> R.drawable.badge_mind_master_l2
     "badge_mind_master_l3" -> R.drawable.badge_mind_master_l3
     else -> R.drawable.badge_mind_champion
+}
+
+/**
+ * Illustrated garden empty state (UI3 trust/polish): the living garden
+ * scene at the current hour, one honest line about what will grow here,
+ * and exactly one clear action. Use instead of a bare [EmptyState] at
+ * screen-level entry points (history, insights, courses) where the
+ * emptiness is the whole screen; keep [EmptyState] for in-list gaps.
+ * Copy rule: say what will appear and the smallest next step — never
+ * fake data, never guilt ("you haven't…" is banned here).
+ */
+@Composable
+fun GardenEmptyState(
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
+) {
+    val dark = MindTheme.colors.isDark
+    Column(
+        modifier
+            .fillMaxWidth()
+            .entrance(),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(MindRadius.card),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = BorderStroke(1.dp, MindTheme.colors.hairline),
+            shadowElevation = MindElevation.flat,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(128.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    GardenScene(
+                        modifier = Modifier.fillMaxSize(),
+                        hour = java.time.LocalTime.now().hour,
+                        dark = dark,
+                        progress = 0f,
+                    )
+                    Box(Modifier.padding(bottom = MindSpacing.sm)) {
+                        SproutAvatar(size = 56.dp, breathing = true)
+                    }
+                }
+                Column(Modifier.padding(MindSpacing.cardPadding)) {
+                    Text(title, style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(MindSpacing.xs))
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MindTheme.colors.textSecondary,
+                    )
+                }
+            }
+        }
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(MindSpacing.md))
+            PrimaryButton(actionLabel, onClick = onAction)
+        }
+        if (secondaryLabel != null && onSecondary != null) {
+            Spacer(Modifier.height(MindSpacing.xs))
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                QuietTextButton(secondaryLabel, onClick = onSecondary)
+            }
+        }
+    }
+}
+
+/**
+ * Calm error state: journal illustration, plain what-happened copy, one
+ * retry action. The message must say what is safe ("your journal on
+ * this device is untouched") — errors here never blame the user and
+ * never hide behind a code. [detail] is for a short technical note,
+ * shown muted; leave null in normal use.
+ */
+@Composable
+fun GardenErrorState(
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+    detail: String? = null,
+    retryLabel: String = "Try again",
+    onRetry: (() -> Unit)? = null,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(vertical = MindSpacing.lg)
+            .entrance(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        JournalPlantIllustration(Modifier.size(112.dp))
+        Spacer(Modifier.height(MindSpacing.md))
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(MindSpacing.xxs))
+        Text(
+            message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MindTheme.colors.textSecondary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = MindSpacing.lg),
+        )
+        if (detail != null) {
+            Spacer(Modifier.height(MindSpacing.xs))
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MindTheme.colors.textMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = MindSpacing.lg),
+            )
+        }
+        if (onRetry != null) {
+            Spacer(Modifier.height(MindSpacing.md))
+            PrimaryButton(retryLabel, onClick = onRetry)
+        }
+        if (secondaryLabel != null && onSecondary != null) {
+            Spacer(Modifier.height(MindSpacing.xs))
+            QuietTextButton(secondaryLabel, onClick = onSecondary)
+        }
+    }
 }

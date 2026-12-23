@@ -3,7 +3,9 @@ package com.evertrail.mindbuddy.data
 import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
@@ -11,6 +13,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Entity(tableName = "profile")
 data class ProfileEntity(
@@ -32,9 +36,15 @@ data class MoodEntity(
     val epochDay: Long,
     val createdAt: Long,
     val score: Int, // 1..5
-    val tags: String = "", // comma-separated emotion tags
-    val note: String = "",
-    val energy: Int = 5, // 0..10
+    val tags: String = "", // comma-separated emotion labels (display/back-compat)
+    val note: String = "", // journal (original: user_thoughts)
+    val energy: Int = 5, // 0..10, authored extra
+    // Exact catalog selections, comma-joined option keys (v2, additive).
+    @ColumnInfo(defaultValue = "''") val emotions: String = "",
+    @ColumnInfo(defaultValue = "''") val triggers: String = "",
+    @ColumnInfo(defaultValue = "''") val sleep: String = "",
+    @ColumnInfo(defaultValue = "''") val mindfulActivities: String = "",
+    @ColumnInfo(defaultValue = "''") val symptoms: String = "",
 )
 
 @Entity(tableName = "today_task")
@@ -71,9 +81,11 @@ data class BehavioralEntity(
     val durationMinutes: Int = 15,
     val reminder: Boolean = false,
     val done: Boolean = false,
-    val depressionBefore: Int = 5,
-    val pleasureBefore: Int = 5,
-    val achievementBefore: Int = 5,
+    // Discrete 0..8 ratings (exact). Old rows may hold 0..10 slider values;
+    // they still load as-is. -1 after = not yet recorded.
+    val depressionBefore: Int = 4,
+    val pleasureBefore: Int = 4,
+    val achievementBefore: Int = 4,
     val depressionAfter: Int = -1,
     val pleasureAfter: Int = -1,
     val achievementAfter: Int = -1,
@@ -88,12 +100,17 @@ data class ChatEntity(
     val createdAt: Long,
 )
 
-@Entity(tableName = "points")
+@Entity(
+    tableName = "points",
+    indices = [Index(value = ["awardKey"], unique = true)],
+)
 data class PointsEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val epochDay: Long,
     val amount: Int,
     val reason: String,
+    /** Idempotency key (e.g. "mood:2026-01-01"); null = legacy row. */
+    val awardKey: String? = null,
 )
 
 @Entity(tableName = "daily")
@@ -105,6 +122,8 @@ data class ChallengeEntity(
     val joinedEpochDay: Long,
     val checkinDays: String = "", // comma-separated epoch days
     val completed: Boolean = false,
+    /** Tombstone: leaving keeps check-ins so rejoin can't farm awards. */
+    @ColumnInfo(defaultValue = "0") val left: Boolean = false,
 )
 
 @Entity(tableName = "course_progress")
@@ -162,6 +181,12 @@ interface MindBuddyDao {
 
     @Query("SELECT * FROM points ORDER BY id DESC") suspend fun points(): List<PointsEntity>
     @Insert suspend fun insertPoints(p: PointsEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertPointsIgnore(p: PointsEntity): Long
+    @Query("UPDATE today_task SET done = 1 WHERE id = :id AND done = 0")
+    suspend fun markTaskDone(id: String): Int
+    @Query("DELETE FROM today_task WHERE id = :id") suspend fun deleteTask(id: String)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertChallengeIgnore(c: ChallengeEntity): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertMoodIgnore(m: MoodEntity): Long
 
     @Query("SELECT epochDay FROM daily") suspend fun activeDays(): List<Long>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun markActive(d: DailyEntity)
@@ -201,7 +226,7 @@ interface MindBuddyDao {
         ChallengeEntity::class, CourseProgressEntity::class, CommunityPostEntity::class,
         CommunityReplyEntity::class,
     ],
-    version = 1,
+    version = 3,
     exportSchema = false,
 )
 abstract class MindBuddyDb : RoomDatabase() {
@@ -211,8 +236,40 @@ abstract class MindBuddyDb : RoomDatabase() {
         @Volatile private var instance: MindBuddyDb? = null
         fun get(context: Context): MindBuddyDb = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, MindBuddyDb::class.java, "mindbuddy.db")
-                .fallbackToDestructiveMigration()
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build().also { instance = it }
         }
+    }
+}
+
+
+/**
+ * v1 -> v2, additive only: mood catalog columns with empty defaults.
+ * Existing mood/worksheet/BA rows load unchanged (BA 3+3 free text rides the
+ * existing activities/responsibilities columns, unit-separator joined; old
+ * comma-joined values remain readable). No destructive fallback: a missing
+ * migration must fail loudly rather than wipe the journal.
+ */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE mood ADD COLUMN emotions TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE mood ADD COLUMN triggers TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE mood ADD COLUMN sleep TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE mood ADD COLUMN mindfulActivities TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE mood ADD COLUMN symptoms TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+/**
+ * v2 -> v3: points.awardKey (unique idempotency key, null for legacy rows)
+ * + challenge.left tombstone. Additive only.
+ */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE points ADD COLUMN awardKey TEXT")
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS index_points_awardKey ON points (awardKey)",
+        )
+        db.execSQL("ALTER TABLE challenge ADD COLUMN left INTEGER NOT NULL DEFAULT 0")
     }
 }

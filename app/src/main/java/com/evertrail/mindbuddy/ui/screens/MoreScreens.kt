@@ -10,22 +10,31 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -51,6 +60,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -58,6 +68,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +76,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
@@ -73,19 +87,24 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.evertrail.mindbuddy.R
 import com.evertrail.mindbuddy.data.CHALLENGES
 import com.evertrail.mindbuddy.data.COURSE_KITS
 import com.evertrail.mindbuddy.data.Settings
 import com.evertrail.mindbuddy.data.Snapshot
 import com.evertrail.mindbuddy.domain.LEVELS
+import com.evertrail.mindbuddy.domain.MIN_CORRELATION_N
 import com.evertrail.mindbuddy.domain.Route
 import com.evertrail.mindbuddy.domain.challengeProgress
+import com.evertrail.mindbuddy.domain.energyMood
 import com.evertrail.mindbuddy.domain.levelFor
 import com.evertrail.mindbuddy.domain.moodStats
 import com.evertrail.mindbuddy.domain.pointsToNextLevel
@@ -96,14 +115,17 @@ import com.evertrail.mindbuddy.ui.theme.MindTheme
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 /**
- * Lane F screens: wellness kit, lesson, knowledge test, challenges,
- * insights, history, points, profile. Calm paper journal: flat hairline
- * rows, pine/sage, amber rationed to one element per screen, sentence
- * case, real data only. Note: FlatRow clicks are always passed as the
- * named `onClick` argument — a trailing lambda would bind to
+ * Lane E screens: wellness kit, lesson, knowledge test, challenges,
+ * insights, history, points, profile. Warm paper journal that still
+ * delights: garden scenes, journey paths, a week of plants, a badge
+ * shelf — all drawn from real data, amber rationed, sentence case,
+ * flat hairlines over card-soup. Note: FlatRow clicks are always passed
+ * as the named `onClick` argument — a trailing lambda would bind to
  * `trailingContent` instead.
  */
 
@@ -123,20 +145,53 @@ private fun RadioMark(selected: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-/** Flat stat row: quiet label, ink figure right-aligned. */
-@Composable
-private fun StatRow(label: String, value: String) {
-    FlatRow(
-        title = label,
-        trailingContent = { Text(value, style = MaterialTheme.typography.titleSmall) },
-    )
-}
-
 /** Leading tick aligned to the 40dp icon-chip column. */
 @Composable
 private fun TickSlot(done: Boolean) {
     Box(Modifier.size(MindIconSize.chip), contentAlignment = Alignment.Center) {
         AnimatedTick(done = done)
+    }
+}
+
+/**
+ * A tappable tile: flat fill, hairline border, 16dp radius. [emphasised]
+ * lifts it to the sage tint so a grid can have a rhythm instead of
+ * identical boxes.
+ */
+@Composable
+private fun Tile(
+    modifier: Modifier = Modifier,
+    emphasised: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(MindRadius.card),
+        color = if (emphasised) MindTheme.colors.sageTint
+        else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MindTheme.colors.hairline),
+        modifier = modifier.then(
+            if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+        ),
+    ) {
+        Column(Modifier.padding(MindSpacing.md)) { content() }
+    }
+}
+
+/** Icon chip + title + quiet subtitle, the head of most tiles. */
+@Composable
+private fun TileHead(icon: ImageVector, title: String, subtitle: String? = null) {
+    IconChip(icon, contentDescription = null)
+    Spacer(Modifier.height(MindSpacing.sm))
+    Text(title, style = MaterialTheme.typography.titleMedium)
+    if (subtitle != null) {
+        Spacer(Modifier.height(MindSpacing.xxs))
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MindTheme.colors.textSecondary,
+        )
     }
 }
 
@@ -155,45 +210,91 @@ fun CoursesScreen(vm: AppViewModel, snap: Snapshot, navigate: (Screen) -> Unit) 
     val continueLesson = continueKit?.lessons?.firstOrNull { lesson ->
         snap.courseProgress.none { it.lessonId == lesson.id && it.completedAt > 0 }
     }
+    // Hero target when nothing is in progress: the first lesson not yet
+    // done anywhere, so the card always points at real next work.
+    val heroKit = continueKit ?: COURSE_KITS.firstOrNull { kit ->
+        kit.lessons.any { lesson ->
+            snap.courseProgress.none { it.lessonId == lesson.id && it.completedAt > 0 }
+        }
+    } ?: COURSE_KITS.firstOrNull()
+    val heroLesson = continueLesson ?: heroKit?.lessons?.firstOrNull { lesson ->
+        snap.courseProgress.none { it.lessonId == lesson.id && it.completedAt > 0 }
+    } ?: heroKit?.lessons?.firstOrNull()
+    val dark = MindTheme.colors.isDark
 
     Page(title = "Wellness kit", subtitle = "Short courses, at your pace") {
-        if (COURSE_KITS.isEmpty()) {
-            EmptyState(
+        if (COURSE_KITS.isEmpty() || heroKit == null || heroLesson == null) {
+            GardenEmptyState(
                 title = "No courses yet",
-                message = "Short lessons will gather here when they are ready.",
+                message = "Short lessons will gather here when they are ready. " +
+                    "Until then, a guided exercise with Mindy takes two minutes.",
+                actionLabel = "Talk with Mindy",
+                onAction = { navigate(Screen.Mindy) },
+                secondaryLabel = "Open a thought record",
+                onSecondary = { navigate(Screen.WorksheetPlayer("thought_record")) },
             )
             return@Page
         }
-        if (continueKit != null && continueLesson != null) {
-            val done = doneCount(continueKit.lessons.map { it.id })
-            val lessonNumber = continueKit.lessons.indexOf(continueLesson) + 1
-            Column(Modifier.entrance(1)) {
-                SectionTitle("Continue")
-                QuietCard(onClick = { navigate(Screen.LessonDetail(continueKit.id, continueLesson.id)) }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconChip(Icons.Filled.Star, contentDescription = null)
-                        Spacer(Modifier.width(MindSpacing.sm))
-                        Column(Modifier.weight(1f)) {
-                            Text(continueKit.title, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "Lesson $lessonNumber of ${continueKit.lessons.size} · ${continueLesson.title}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MindTheme.colors.textMuted,
+
+        // Hero: the garden scene tinted by the hour and by real progress,
+        // with the next lesson waiting underneath it.
+        Column(Modifier.entrance(1)) {
+            SectionTitle(if (continueKit != null) "Continue" else "Start here")
+            val done = doneCount(heroKit.lessons.map { it.id })
+            val lessonNumber = heroKit.lessons.indexOf(heroLesson) + 1
+            Surface(
+                shape = RoundedCornerShape(MindRadius.card),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, MindTheme.colors.hairline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { navigate(Screen.LessonDetail(heroKit.id, heroLesson.id)) },
+            ) {
+                Column {
+                    GardenScene(
+                        Modifier.fillMaxWidth().height(104.dp),
+                        LocalTime.now().hour,
+                        dark,
+                        if (heroKit.lessons.isEmpty()) 0f
+                        else done.toFloat() / heroKit.lessons.size,
+                    )
+                    Column(Modifier.padding(MindSpacing.cardPadding)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(heroKit.title, style = MaterialTheme.typography.titleLarge)
+                                Spacer(Modifier.height(MindSpacing.xxs))
+                                Text(
+                                    "Lesson $lessonNumber of ${heroKit.lessons.size} · ${heroLesson.title}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MindTheme.colors.textSecondary,
+                                )
+                            }
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MindTheme.colors.textMuted,
+                                modifier = Modifier.size(MindIconSize.standard),
                             )
                         }
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = MindTheme.colors.textMuted,
-                            modifier = Modifier.size(MindIconSize.standard),
+                        Spacer(Modifier.height(MindSpacing.md))
+                        // The amber end-dot is this screen's one amber element.
+                        ProgressLine(
+                            progress = if (heroKit.lessons.isEmpty()) 0f
+                            else done.toFloat() / heroKit.lessons.size,
+                            contentDescription = "$done of ${heroKit.lessons.size} lessons done",
+                        )
+                        Spacer(Modifier.height(MindSpacing.xs))
+                        Text(
+                            when {
+                                done == 0 -> "Not started yet · ${heroLesson.minutes} min"
+                                done >= heroKit.lessons.size -> "Every lesson done"
+                                else -> "$done of ${heroKit.lessons.size} lessons done"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MindTheme.colors.textMuted,
                         )
                     }
-                    Spacer(Modifier.height(MindSpacing.md))
-                    // The amber end-dot is this screen's one amber element.
-                    ProgressLine(
-                        progress = done.toFloat() / continueKit.lessons.size,
-                        contentDescription = "$done of ${continueKit.lessons.size} lessons done",
-                    )
                 }
             }
         }
@@ -205,143 +306,256 @@ fun CoursesScreen(vm: AppViewModel, snap: Snapshot, navigate: (Screen) -> Unit) 
                 style = MaterialTheme.typography.bodyMedium,
                 color = MindTheme.colors.textSecondary,
             )
-            COURSE_KITS.forEach { kit ->
+            COURSE_KITS.forEachIndexed { kitIndex, kit ->
                 val done = doneCount(kit.lessons.map { it.id })
+                val quiz = snap.courseProgress.firstOrNull { it.lessonId == "quiz:${kit.id}" }
+                val passed = (quiz?.quizScore ?: 0) >= 67
                 Spacer(Modifier.height(MindSpacing.md))
-                FlatRow(
-                    title = kit.title,
-                    subtitle = kit.description,
-                    trailing = "$done of ${kit.lessons.size} done",
-                    leading = {
+                // Varied emphasis: the kit you are inside gets the sage
+                // tint; the other rests on the quiet surface.
+                Tile(
+                    modifier = Modifier.fillMaxWidth(),
+                    emphasised = kit.id == heroKit.id && done > 0 || kitIndex == 0 && continueKit == null,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         IconChip(
                             if (kit.id == "growth") Icons.Filled.Favorite else Icons.Filled.Star,
                             contentDescription = null,
                         )
-                    },
-                )
-                kit.lessons.forEach { lesson ->
-                    val completed = snap.courseProgress.any {
-                        it.lessonId == lesson.id && it.completedAt > 0
+                        Spacer(Modifier.width(MindSpacing.sm))
+                        Column(Modifier.weight(1f)) {
+                            Text(kit.title, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                kit.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MindTheme.colors.textSecondary,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(MindSpacing.sm))
+                    PathNodes(
+                        kit.lessons.size,
+                        done,
+                        Modifier.semantics {
+                            contentDescription =
+                                "$done of ${kit.lessons.size} lessons done in ${kit.title}"
+                        },
+                    )
+                    Spacer(Modifier.height(MindSpacing.xs))
+                    kit.lessons.forEach { lesson ->
+                        val completed = snap.courseProgress.any {
+                            it.lessonId == lesson.id && it.completedAt > 0
+                        }
+                        FlatRow(
+                            title = lesson.title,
+                            trailing = "${lesson.minutes} min",
+                            chevron = true,
+                            leading = { TickSlot(completed) },
+                            onClick = { navigate(Screen.LessonDetail(kit.id, lesson.id)) },
+                        )
                     }
                     FlatRow(
-                        title = lesson.title,
-                        trailing = "${lesson.minutes} min",
+                        title = "Knowledge test",
+                        subtitle = when {
+                            quiz == null -> "${kit.test.size} questions · pass at 67%"
+                            passed -> "Passed · ${quiz.quizScore}%"
+                            else -> "Last score ${quiz.quizScore}% · retry after 48 hours"
+                        },
                         chevron = true,
-                        leading = { TickSlot(completed) },
-                        onClick = { navigate(Screen.LessonDetail(kit.id, lesson.id)) },
+                        showDivider = false,
+                        leading = {
+                            if (passed) TickSlot(true)
+                            else IconChip(Icons.Filled.Edit, contentDescription = null)
+                        },
+                        onClick = { navigate(Screen.KnowledgeTest(kit.id)) },
                     )
                 }
-                val quiz = snap.courseProgress.firstOrNull { it.lessonId == "quiz:${kit.id}" }
-                val passed = (quiz?.quizScore ?: 0) >= 67
-                FlatRow(
-                    title = "Knowledge test",
-                    subtitle = when {
-                        quiz == null -> "${kit.test.size} questions · pass at 67%"
-                        passed -> "Passed · ${quiz.quizScore}%"
-                        else -> "Last score ${quiz.quizScore}% · retry after 48 hours"
-                    },
-                    chevron = true,
-                    leading = {
-                        if (passed) TickSlot(true)
-                        else IconChip(Icons.Filled.Edit, contentDescription = null)
-                    },
-                    onClick = { navigate(Screen.KnowledgeTest(kit.id)) },
-                )
             }
         }
 
         Column(Modifier.entrance(3)) {
             SectionTitle("Quick resets")
-            FlatRow(
-                title = "Thought record",
-                subtitle = "Examine one sticky thought",
-                trailing = "8 min",
-                chevron = true,
-                leading = { IconChip(Icons.Filled.Edit, contentDescription = null) },
-                onClick = { navigate(Screen.WorksheetPlayer("thought_record")) },
-            )
-            FlatRow(
-                title = "Daily affirmation",
-                subtitle = "One kind, believable line",
-                chevron = true,
-                leading = {
-                    // Sun carries the amber only when no continue dot does.
-                    if (continueKit == null) {
-                        Box(Modifier.size(MindIconSize.chip), contentAlignment = Alignment.Center) {
-                            SunMark(size = MindIconSize.large)
-                        }
-                    } else {
-                        IconChip(Icons.Filled.Star, contentDescription = null)
-                    }
-                },
-                onClick = { navigate(Screen.Affirmation) },
-            )
-            FlatRow(
-                title = "Talk with Mindy",
-                subtitle = "Local CBT companion",
-                chevron = true,
-                leading = { IconChip(Icons.Filled.Face, contentDescription = null) },
+            Row(horizontalArrangement = Arrangement.spacedBy(MindSpacing.sm)) {
+                Tile(
+                    modifier = Modifier.weight(1f).heightIn(min = 148.dp),
+                    onClick = { navigate(Screen.WorksheetPlayer("thought_record")) },
+                ) {
+                    TileHead(Icons.Filled.Edit, "Thought record", "Examine one sticky thought")
+                    Spacer(Modifier.height(MindSpacing.sm))
+                    Text(
+                        "8 min",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MindTheme.colors.textMuted,
+                    )
+                }
+                Tile(
+                    modifier = Modifier.weight(1f).heightIn(min = 148.dp),
+                    emphasised = true,
+                    onClick = { navigate(Screen.Affirmation) },
+                ) {
+                    // Sun carries the amber only when no hero dot does;
+                    // the hero always has one, so this tile rests sage.
+                    TileHead(Icons.Filled.Star, "Daily affirmation", "One kind, believable line")
+                }
+            }
+            Spacer(Modifier.height(MindSpacing.sm))
+            Tile(
+                modifier = Modifier.fillMaxWidth(),
                 onClick = { navigate(Screen.Mindy) },
-            )
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SproutAvatar(44.dp, false)
+                    Spacer(Modifier.width(MindSpacing.sm))
+                    Column(Modifier.weight(1f)) {
+                        Text("Talk with Mindy", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Local CBT companion",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MindTheme.colors.textSecondary,
+                        )
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MindTheme.colors.textMuted,
+                        modifier = Modifier.size(MindIconSize.standard),
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
 fun LessonScreen(vm: AppViewModel, snap: Snapshot, kitId: String, lessonId: String, onDone: () -> Unit) {
-    val kit = COURSE_KITS.firstOrNull { it.id == kitId } ?: COURSE_KITS.first()
-    val lesson = kit.lessons.firstOrNull { it.id == lessonId } ?: kit.lessons.first()
+    val kit = COURSE_KITS.firstOrNull { it.id == kitId }
+    val lesson = kit?.lessons?.firstOrNull { it.id == lessonId }
+    if (kit == null || lesson == null) {
+        // Never silently substitute a different lesson: say so, one way back.
+        Page(title = "Lesson", onBack = onDone) {
+            GardenErrorState(
+                title = "This lesson could not be found",
+                message = "It may have moved in an update. Your progress and " +
+                    "journal on this device are untouched.",
+                retryLabel = "Back to courses",
+                onRetry = onDone,
+            )
+        }
+        return
+    }
     val lessonNumber = kit.lessons.indexOf(lesson) + 1
     val completed = snap.courseProgress.any { it.lessonId == lesson.id && it.completedAt > 0 }
+    val doneCount = kit.lessons.count { l ->
+        snap.courseProgress.any { it.lessonId == l.id && it.completedAt > 0 }
+    }
     val context = LocalContext.current
     val tts = remember { TextToSpeech(context) { } }
+    var listening by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { tts.shutdown() } }
 
     Page(title = lesson.title, subtitle = kit.title, onBack = onDone) {
         Column(Modifier.entrance(1)) {
-            Text(
-                "Lesson $lessonNumber of ${kit.lessons.size} · ${lesson.minutes} min",
-                style = MaterialTheme.typography.labelMedium,
-                color = MindTheme.colors.textMuted,
-            )
-            Spacer(Modifier.height(MindSpacing.xs))
-            // Amber end-dot: this screen's one amber element.
-            ProgressLine(
-                progress = lessonNumber.toFloat() / kit.lessons.size,
-                contentDescription = "Lesson $lessonNumber of ${kit.lessons.size}",
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Lesson $lessonNumber of ${kit.lessons.size} · ${lesson.minutes} min",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MindTheme.colors.textMuted,
+                    modifier = Modifier.weight(1f),
+                )
+                if (completed) {
+                    AnimatedTick(done = true, size = 20.dp)
+                    Spacer(Modifier.width(MindSpacing.xxs))
+                    Text(
+                        "Done",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            Spacer(Modifier.height(MindSpacing.sm))
+            PathNodes(
+                kit.lessons.size,
+                doneCount,
+                Modifier.semantics {
+                    contentDescription = "$doneCount of ${kit.lessons.size} lessons done"
+                },
             )
             Spacer(Modifier.height(MindSpacing.md))
-            FlatRow(
-                title = "Listen to this lesson",
-                subtitle = "Read aloud on this device",
-                leading = { IconChip(Icons.Filled.PlayArrow, contentDescription = null) },
-                onClick = { tts.speak(lesson.body, TextToSpeech.QUEUE_FLUSH, null, "lesson") },
-            )
+            Tile(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    if (listening) {
+                        tts.stop()
+                        listening = false
+                    } else {
+                        tts.speak(lesson.body, TextToSpeech.QUEUE_FLUSH, null, "lesson")
+                        listening = true
+                    }
+                },
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconChip(Icons.Filled.PlayArrow, contentDescription = null)
+                    Spacer(Modifier.width(MindSpacing.sm))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (listening) "Stop listening" else "Listen to this lesson",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            if (listening) "Tap again to stop" else "Read aloud on this device",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MindTheme.colors.textSecondary,
+                        )
+                    }
+                }
+            }
         }
         Column(Modifier.entrance(2)) {
-            Spacer(Modifier.height(MindSpacing.md))
-            lesson.body.split("\n\n").forEach { paragraph ->
+            Spacer(Modifier.height(MindSpacing.lg))
+            // Reading measure: 18/30 body, capped width so lines stay
+            // short enough for evening reading in both themes.
+            val readingStyle = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = 18.sp,
+                lineHeight = 30.sp,
+            )
+            lesson.body.split("\n\n").forEachIndexed { index, paragraph ->
                 if (paragraph.startsWith("Try today:")) {
-                    QuietCard {
-                        Text(
-                            "Try today",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.height(MindSpacing.xs))
+                    HillsDivider(Modifier.fillMaxWidth(), MindTheme.colors.isDark)
+                    Spacer(Modifier.height(MindSpacing.md))
+                    Tile(modifier = Modifier.fillMaxWidth(), emphasised = true) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // The sun is this screen's one amber element.
+                            SunMark(24.dp, false)
+                            Spacer(Modifier.width(MindSpacing.sm))
+                            Text(
+                                "Try today",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        Spacer(Modifier.height(MindSpacing.sm))
                         Text(
                             paragraph.removePrefix("Try today:").trim(),
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = readingStyle,
                         )
                     }
                 } else {
-                    Text(paragraph, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        paragraph,
+                        style = if (index == 0) {
+                            readingStyle.copy(fontSize = 19.sp, lineHeight = 31.sp)
+                        } else {
+                            readingStyle
+                        },
+                        color = MindTheme.colors.textPrimary,
+                        modifier = Modifier.widthIn(max = 640.dp),
+                    )
                 }
                 Spacer(Modifier.height(MindSpacing.md))
             }
             if (completed) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    AnimatedTick(done = true)
+                    SproutAvatar(40.dp, false)
                     Spacer(Modifier.width(MindSpacing.sm))
                     Text(
                         "You have completed this lesson",
@@ -374,11 +588,11 @@ fun KnowledgeTestScreen(vm: AppViewModel, snap: Snapshot, kitId: String, onDone:
         if (locked) {
             Column(Modifier.entrance(1)) {
                 Spacer(Modifier.height(MindSpacing.md))
-                QuietCard {
+                Tile(modifier = Modifier.fillMaxWidth(), emphasised = true) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconChip(Icons.Filled.Lock, contentDescription = null)
+                        SproutAvatar(48.dp, true)
                         Spacer(Modifier.width(MindSpacing.sm))
-                        Text("Retry is resting", style = MaterialTheme.typography.titleMedium)
+                        Text("Retry is resting", style = MaterialTheme.typography.titleLarge)
                     }
                     Spacer(Modifier.height(MindSpacing.sm))
                     Text(
@@ -396,17 +610,29 @@ fun KnowledgeTestScreen(vm: AppViewModel, snap: Snapshot, kitId: String, onDone:
         }
 
         Column(Modifier.entrance(1)) {
-            Text(
-                if (result == null) "$answered of ${kit.test.size} answered"
-                else "Test complete",
-                style = MaterialTheme.typography.labelMedium,
-                color = MindTheme.colors.textMuted,
-            )
-            Spacer(Modifier.height(MindSpacing.xs))
-            // Amber end-dot: this screen's one amber element.
-            ProgressLine(
-                progress = if (kit.test.isEmpty()) 0f else answered.toFloat() / kit.test.size,
-                contentDescription = "$answered of ${kit.test.size} questions answered",
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (result == null) "$answered of ${kit.test.size} answered"
+                    else "Test complete",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MindTheme.colors.textMuted,
+                    modifier = Modifier.weight(1f),
+                )
+                if (result == null && answered == kit.test.size && kit.test.isNotEmpty()) {
+                    Text(
+                        "Ready to submit",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            Spacer(Modifier.height(MindSpacing.sm))
+            PathNodes(
+                kit.test.size,
+                answered,
+                Modifier.semantics {
+                    contentDescription = "$answered of ${kit.test.size} questions answered"
+                },
             )
         }
 
@@ -414,19 +640,51 @@ fun KnowledgeTestScreen(vm: AppViewModel, snap: Snapshot, kitId: String, onDone:
             kit.test.forEachIndexed { qi, question ->
                 SectionTitle("Question ${qi + 1} of ${kit.test.size}")
                 Text(question.question, style = MaterialTheme.typography.bodyLarge)
-                Spacer(Modifier.height(MindSpacing.xs))
+                Spacer(Modifier.height(MindSpacing.sm))
                 question.options.forEachIndexed { oi, option ->
                     val selected = answers[qi] == oi
-                    FlatRow(
-                        title = option,
-                        selected = selected,
-                        leading = {
-                            Box(Modifier.size(MindIconSize.chip), contentAlignment = Alignment.Center) {
-                                RadioMark(selected)
-                            }
-                        },
-                        onClick = if (result == null) ({ answers[qi] = oi }) else null,
-                    )
+                    // Options lock after submit and the correct answer is
+                    // never revealed — the score is the only feedback.
+                    Surface(
+                        shape = RoundedCornerShape(MindRadius.inner),
+                        color = if (selected) MindTheme.colors.sageTint
+                        else MaterialTheme.colorScheme.surfaceContainerLow,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) MaterialTheme.colorScheme.primary
+                            else MindTheme.colors.hairline,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .then(
+                                if (result == null) {
+                                    Modifier.clickable { answers[qi] = oi }
+                                } else Modifier,
+                            ),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(
+                                horizontal = MindSpacing.md,
+                                vertical = MindSpacing.sm,
+                            ),
+                        ) {
+                            RadioMark(selected)
+                            Spacer(Modifier.width(MindSpacing.sm))
+                            Text(
+                                option,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (result != null && !selected) {
+                                    MindTheme.colors.textMuted
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(MindSpacing.xs))
                 }
             }
         }
@@ -448,15 +706,26 @@ fun KnowledgeTestScreen(vm: AppViewModel, snap: Snapshot, kitId: String, onDone:
             }
         } else {
             val passed = result!! >= 67
-            QuietCard {
+            Tile(modifier = Modifier.fillMaxWidth(), emphasised = passed) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    AnimatedTick(done = passed, size = 32.dp)
+                    AnimatedTick(done = passed, size = 36.dp)
                     Spacer(Modifier.width(MindSpacing.sm))
-                    Text(
-                        if (passed) "Passed with $result%"
-                        else "You scored $result%",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CountUpText(
+                                result!!,
+                                MaterialTheme.typography.headlineSmall,
+                                MaterialTheme.colorScheme.onSurface,
+                                Modifier,
+                            )
+                            Text("%", style = MaterialTheme.typography.headlineSmall)
+                        }
+                        Text(
+                            if (passed) "Passed" else "Not yet",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MindTheme.colors.textSecondary,
+                        )
+                    }
                 }
                 Spacer(Modifier.height(MindSpacing.sm))
                 Text(
@@ -474,36 +743,11 @@ fun KnowledgeTestScreen(vm: AppViewModel, snap: Snapshot, kitId: String, onDone:
 
 // ---------------------------------------------------------------- challenges
 
-/** Progress dots: pine filled, hairline-ringed empty. Drawn, never emoji. */
-@Composable
-private fun ProgressDots(total: Int, filled: Int) {
-    val pine = MaterialTheme.colorScheme.primary
-    val ring = MaterialTheme.colorScheme.outline
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(MindSpacing.xs),
-        modifier = Modifier.semantics {
-            contentDescription = "$filled of $total days checked in"
-        },
-    ) {
-        repeat(total.coerceAtLeast(0)) { i ->
-            Canvas(Modifier.size(14.dp)) {
-                val r = size.minDimension / 2f
-                val c = Offset(size.width / 2f, size.height / 2f)
-                if (i < filled) {
-                    drawCircle(pine, radius = r, center = c)
-                } else {
-                    val stroke = 1.5.dp.toPx()
-                    drawCircle(ring, radius = r - stroke / 2f, center = c, style = Stroke(stroke))
-                }
-            }
-        }
-    }
-}
-
 @Composable
 fun ChallengesScreen(vm: AppViewModel, snap: Snapshot, onDone: () -> Unit) {
     val joined = CHALLENGES.filter { def -> snap.challenges.any { it.id == def.id } }
     val open = CHALLENGES.filter { def -> snap.challenges.none { it.id == def.id } }
+    val level = levelFor(snap.totalPoints)
 
     Page(title = "Challenges", subtitle = "Small steps, one day at a time", onBack = onDone) {
         if (CHALLENGES.isEmpty()) {
@@ -513,11 +757,22 @@ fun ChallengesScreen(vm: AppViewModel, snap: Snapshot, onDone: () -> Unit) {
             )
             return@Page
         }
-        Text(
-            "Check in once a day. Missing a day just pauses progress.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MindTheme.colors.textSecondary,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                painterResource(badgeRes(level.badgeResName)),
+                contentDescription = level.name,
+                modifier = Modifier.size(44.dp),
+            )
+            Spacer(Modifier.width(MindSpacing.sm))
+            Text(
+                "Check in once a day. Missing a day just pauses progress.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MindTheme.colors.textSecondary,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(MindSpacing.md))
+        HillsDivider(Modifier.fillMaxWidth(), MindTheme.colors.isDark)
 
         if (joined.isNotEmpty()) {
             Column(Modifier.entrance(1)) {
@@ -527,66 +782,85 @@ fun ChallengesScreen(vm: AppViewModel, snap: Snapshot, onDone: () -> Unit) {
                     val days = state.checkinDays.split(",").filter { it.isNotBlank() }
                         .map { LocalDate.ofEpochDay(it.toLong()) }.toSet()
                     val checkedToday = vm.today in days
-                    if (index > 0) Spacer(Modifier.height(MindSpacing.lg))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        // The sun is this screen's one amber element, on the
-                        // first active challenge only.
-                        if (index == 0) {
-                            SunMark(size = MindIconSize.large)
-                            Spacer(Modifier.width(MindSpacing.sm))
-                        }
-                        Text(
-                            def.title.removeSuffix("!"),
-                            style = MaterialTheme.typography.headlineSmall,
-                        )
-                    }
-                    Spacer(Modifier.height(MindSpacing.xxs))
-                    Text(
-                        def.description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MindTheme.colors.textSecondary,
-                    )
-                    Spacer(Modifier.height(MindSpacing.md))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "Day ${days.size} of ${def.targetDays}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MindTheme.colors.textMuted,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (state.completed) {
-                            AnimatedTick(done = true, size = 20.dp)
-                            Spacer(Modifier.width(MindSpacing.xxs))
-                            Text(
-                                "Completed",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(MindSpacing.xs))
-                    ProgressLine(
-                        progress = challengeProgress(days, def.targetDays),
-                        showAmberDot = false,
-                        contentDescription = "${days.size} of ${def.targetDays} days checked in",
-                    )
-                    Spacer(Modifier.height(MindSpacing.sm))
-                    ProgressDots(total = def.targetDays, filled = days.size)
-                    Spacer(Modifier.height(MindSpacing.md))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(MindSpacing.sm),
+                    if (index > 0) Spacer(Modifier.height(MindSpacing.md))
+                    Tile(
+                        modifier = Modifier.fillMaxWidth(),
+                        emphasised = index == 0 && !state.completed,
                     ) {
-                        SelectChip(
-                            label = if (checkedToday) "Checked in today" else "Check in today",
-                            selected = checkedToday,
-                        ) { vm.act { checkinChallenge(def.id, vm.today) } }
-                        QuietTextButton("Leave challenge") {
-                            vm.act { leaveChallenge(def.id) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // The sun is this screen's one amber element,
+                            // on the first active challenge only.
+                            if (index == 0 && !state.completed) {
+                                SunMark(MindIconSize.large, true)
+                                Spacer(Modifier.width(MindSpacing.sm))
+                            }
+                            Text(
+                                def.title.removeSuffix("!"),
+                                style = MaterialTheme.typography.headlineSmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (state.completed) {
+                                AnimatedTick(done = true, size = 28.dp)
+                            }
+                        }
+                        Spacer(Modifier.height(MindSpacing.xxs))
+                        Text(
+                            def.description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MindTheme.colors.textSecondary,
+                        )
+                        Spacer(Modifier.height(MindSpacing.md))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Day ${days.size} of ${def.targetDays}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MindTheme.colors.textMuted,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (state.completed) {
+                                Text(
+                                    "Completed",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            } else if (checkedToday) {
+                                Text(
+                                    "Checked in today",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(MindSpacing.sm))
+                        // The journey path: one node per day, walked so far.
+                        PathNodes(
+                            def.targetDays,
+                            days.size,
+                            Modifier.semantics {
+                                contentDescription =
+                                    "${days.size} of ${def.targetDays} days checked in"
+                            },
+                        )
+                        Spacer(Modifier.height(MindSpacing.sm))
+                        ProgressLine(
+                            progress = challengeProgress(days, def.targetDays),
+                            showAmberDot = false,
+                            contentDescription = "${days.size} of ${def.targetDays} days checked in",
+                        )
+                        Spacer(Modifier.height(MindSpacing.md))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(MindSpacing.sm),
+                        ) {
+                            SelectChip(
+                                label = if (checkedToday) "Checked in today" else "Check in today",
+                                selected = checkedToday,
+                            ) { vm.act { checkinChallenge(def.id, vm.today) } }
+                            QuietTextButton("Leave challenge") {
+                                vm.act { leaveChallenge(def.id) }
+                            }
                         }
                     }
-                    Spacer(Modifier.height(MindSpacing.md))
-                    HairlineDivider()
                 }
             }
         }
@@ -594,25 +868,63 @@ fun ChallengesScreen(vm: AppViewModel, snap: Snapshot, onDone: () -> Unit) {
         Column(Modifier.entrance(2)) {
             SectionTitle("Join a challenge")
             if (open.isEmpty()) {
-                Text(
-                    "You have joined every challenge here. One day at a time.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MindTheme.colors.textSecondary,
-                )
+                Tile(modifier = Modifier.fillMaxWidth(), emphasised = true) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SproutAvatar(44.dp, false)
+                        Spacer(Modifier.width(MindSpacing.sm))
+                        Text(
+                            "You have joined every challenge here. One day at a time.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MindTheme.colors.textSecondary,
+                        )
+                    }
+                }
             } else {
-                open.forEach { def ->
-                    FlatRow(
-                        title = def.title.removeSuffix("!"),
-                        subtitle = "${def.targetDays} days · ${def.description}",
-                        trailingContent = {
-                            Text(
-                                "Join",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        },
-                        onClick = { vm.act { joinChallenge(def.id, vm.today) } },
-                    )
+                open.chunked(2).forEachIndexed { rowIndex, pair ->
+                    if (rowIndex > 0) Spacer(Modifier.height(MindSpacing.sm))
+                    Row(horizontalArrangement = Arrangement.spacedBy(MindSpacing.sm)) {
+                        pair.forEachIndexed { colIndex, def ->
+                            Tile(
+                                modifier = Modifier.weight(1f).heightIn(min = 168.dp),
+                                emphasised = (rowIndex + colIndex) % 2 == 1,
+                                onClick = { vm.act { joinChallenge(def.id, vm.today) } },
+                            ) {
+                                Text(
+                                    def.title.removeSuffix("!"),
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                Spacer(Modifier.height(MindSpacing.xxs))
+                                Text(
+                                    def.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MindTheme.colors.textSecondary,
+                                )
+                                Spacer(Modifier.height(MindSpacing.sm))
+                                PathNodes(
+                                    def.targetDays,
+                                    0,
+                                    Modifier.semantics {
+                                        contentDescription = "${def.targetDays} days"
+                                    },
+                                )
+                                Spacer(Modifier.height(MindSpacing.sm))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "${def.targetDays} days",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MindTheme.colors.textMuted,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        "Join",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -622,9 +934,129 @@ fun ChallengesScreen(vm: AppViewModel, snap: Snapshot, onDone: () -> Unit) {
 // ---------------------------------------------------------------- insights
 
 /**
+ * One plant in the garden week. Height and leaves come from the day's
+ * real mood score; a day with no check-in is a seed ring in the soil,
+ * never invented data. Today's plant carries the amber sun.
+ */
+@Composable
+private fun GardenPlant(score: Int?, isToday: Boolean, modifier: Modifier = Modifier) {
+    val pine = MaterialTheme.colorScheme.primary
+    val sage = MaterialTheme.colorScheme.secondary
+    val soil = MindTheme.colors.hairline
+    val ring = MaterialTheme.colorScheme.outline
+    val amber = MindTheme.colors.amber
+    Box(modifier.height(96.dp), contentAlignment = Alignment.BottomCenter) {
+        Canvas(Modifier.fillMaxSize()) {
+            val cx = size.width / 2f
+            val groundY = size.height - 6.dp.toPx()
+            drawLine(soil, Offset(2.dp.toPx(), groundY), Offset(size.width - 2.dp.toPx(), groundY), 1.5.dp.toPx(), StrokeCap.Round)
+            if (score == null) {
+                val r = 5.dp.toPx()
+                drawCircle(
+                    ring, radius = r, center = Offset(cx, groundY - r - 2.dp.toPx()),
+                    style = Stroke(1.5.dp.toPx()),
+                )
+                return@Canvas
+            }
+            val s = score.coerceIn(1, 5)
+            val stemH = (22 + s * 9).dp.toPx()
+            val topY = groundY - stemH
+            drawLine(pine, Offset(cx, groundY), Offset(cx, topY), 2.5.dp.toPx(), StrokeCap.Round)
+            // Leaves alternate up the stem; brighter days grow more.
+            val leaves = s + 1
+            for (i in 0 until leaves) {
+                val t = (i + 1).toFloat() / (leaves + 1)
+                val y = groundY - stemH * t
+                val dir = if (i % 2 == 0) 1f else -1f
+                val len = (9 + s).dp.toPx()
+                val leaf = Path().apply {
+                    moveTo(cx, y)
+                    quadraticTo(cx + dir * len * 0.7f, y - len * 0.55f, cx + dir * len, y - len * 0.15f)
+                    quadraticTo(cx + dir * len * 0.45f, y + len * 0.12f, cx, y)
+                    close()
+                }
+                drawPath(leaf, if (i % 2 == 0) sage else pine)
+            }
+            if (isToday) {
+                // The garden's one amber sun, over today's plant.
+                val sunC = Offset(cx, topY - 12.dp.toPx())
+                val r = 6.dp.toPx()
+                drawCircle(amber, radius = r * 0.55f, center = sunC, style = Stroke(1.5.dp.toPx()))
+                for (i in 0 until 8) {
+                    val a = i * Math.PI / 4.0
+                    drawLine(
+                        amber,
+                        Offset(sunC.x + (r * 0.8f * kotlin.math.cos(a)).toFloat(), sunC.y + (r * 0.8f * kotlin.math.sin(a)).toFloat()),
+                        Offset(sunC.x + (r * 1.25f * kotlin.math.cos(a)).toFloat(), sunC.y + (r * 1.25f * kotlin.math.sin(a)).toFloat()),
+                        strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round,
+                    )
+                }
+            } else if (s >= 4) {
+                drawCircle(sage, radius = 4.dp.toPx(), center = Offset(cx, topY - 3.dp.toPx()))
+            } else {
+                drawCircle(pine, radius = 3.dp.toPx(), center = Offset(cx, topY - 2.dp.toPx()))
+            }
+        }
+    }
+}
+
+/** Last 7 days as a garden row, sized by real check-ins. */
+@Composable
+private fun GardenWeek(snap: Snapshot, today: LocalDate) {
+    val byDay = snap.moods.groupBy { LocalDate.ofEpochDay(it.epochDay) }
+    val days = (6 downTo 0).map { today.minusDays(it.toLong()) }
+    val checked = days.count { byDay.containsKey(it) }
+    Column {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(MindSpacing.xxs),
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics {
+                    contentDescription =
+                        "Garden week: $checked of the last 7 days checked in"
+                },
+        ) {
+            days.forEach { day ->
+                val score = byDay[day]?.maxByOrNull { it.createdAt }?.score
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    GardenPlant(score = score, isToday = day == today, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(MindSpacing.xxs))
+                    Text(
+                        if (day == today) "Today"
+                        else day.format(DateTimeFormatter.ofPattern("EEE")).take(2),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (day == today) MaterialTheme.colorScheme.primary
+                        else MindTheme.colors.textMuted,
+                    )
+                    Text(
+                        score?.let { MoodLevel.fromScore(it.coerceIn(1, 5))?.label } ?: "—",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MindTheme.colors.textMuted,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(MindSpacing.xs))
+        Text(
+            when (checked) {
+                0 -> "No check-ins this week yet. The first seed is today's."
+                7 -> "Every day this week has a plant. Lovely tending."
+                else -> "$checked of 7 days tended this week. Taller plants, steadier days."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MindTheme.colors.textMuted,
+        )
+    }
+}
+
+/**
  * One calm mood line: pine line, sage fill beneath, single amber dot on
- * the latest check-in. Draws itself in once (350ms); muted hairline grid,
- * sentence-case axis labels. [entries] is oldest-first, scores 1–5.
+ * the latest check-in. Draws itself in once; tap or drag to scrub and
+ * read any day. [entries] is oldest-first, scores 1–5.
  */
 @Composable
 private fun MoodChart(entries: List<Pair<LocalDate, Int>>, summary: String) {
@@ -640,8 +1072,32 @@ private fun MoodChart(entries: List<Pair<LocalDate, Int>>, summary: String) {
         animationSpec = tween(MindMotion.slowMs, easing = MindMotion.easing),
         label = "moodChartReveal",
     )
+    var selected by remember(entries) { mutableIntStateOf(entries.lastIndex.coerceAtLeast(0)) }
+    val selectedEntry = entries.getOrNull(selected)
 
     Column {
+        // Scrub readout: defaults to the latest check-in.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selectedEntry != null) {
+                val level = MoodLevel.fromScore(selectedEntry.second.coerceIn(1, 5))
+                MoodFaceIcon(level ?: MoodLevel.Okay, size = 28.dp)
+                Spacer(Modifier.width(MindSpacing.xs))
+                Text(
+                    "${selectedEntry.first.format(DateTimeFormatter.ofPattern("EEE d MMM"))} · " +
+                        "${level?.label ?: ""} · ${selectedEntry.second} of 5",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                if (selected == entries.lastIndex) {
+                    Text(
+                        "Latest",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MindTheme.colors.textMuted,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(MindSpacing.xs))
         Row(Modifier.fillMaxWidth().height(180.dp)) {
             Column(
                 Modifier.width(44.dp).fillMaxHeight(),
@@ -659,7 +1115,28 @@ private fun MoodChart(entries: List<Pair<LocalDate, Int>>, summary: String) {
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .semantics { contentDescription = summary },
+                    .semantics { contentDescription = summary }
+                    .pointerInput(entries) {
+                        if (entries.size > 1) {
+                            detectTapGestures { offset ->
+                                val inset = 8.dp.toPx()
+                                val plotW = (size.width - inset * 2).coerceAtLeast(1f)
+                                selected = (((offset.x - inset) / plotW) * (entries.size - 1))
+                                    .roundToInt().coerceIn(0, entries.lastIndex)
+                            }
+                        }
+                    }
+                    .pointerInput(entries) {
+                        if (entries.size > 1) {
+                            detectHorizontalDragGestures { change, _ ->
+                                val inset = 8.dp.toPx()
+                                val plotW = (size.width - inset * 2).coerceAtLeast(1f)
+                                selected = (((change.position.x - inset) / plotW) * (entries.size - 1))
+                                    .roundToInt().coerceIn(0, entries.lastIndex)
+                                change.consume()
+                            }
+                        }
+                    },
             ) {
                 val insetX = 8.dp.toPx()
                 val insetY = 10.dp.toPx()
@@ -690,7 +1167,7 @@ private fun MoodChart(entries: List<Pair<LocalDate, Int>>, summary: String) {
                                 (points[i].x + points[i + 1].x) / 2f,
                                 (points[i].y + points[i + 1].y) / 2f,
                             )
-                            quadraticBezierTo(points[i].x, points[i].y, mid.x, mid.y)
+                            quadraticTo(points[i].x, points[i].y, mid.x, mid.y)
                         }
                         lineTo(points.last().x, points.last().y)
                     }
@@ -715,9 +1192,21 @@ private fun MoodChart(entries: List<Pair<LocalDate, Int>>, summary: String) {
                         ),
                     )
                 }
-                // Latest check-in: the screen's one amber element.
+                // Scrub marker on the chosen day.
+                if (selected in points.indices && reveal >= 1f) {
+                    val p = points[selected]
+                    drawLine(
+                        pine.copy(alpha = 0.35f),
+                        Offset(p.x, insetY), Offset(p.x, size.height - insetY),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                    drawCircle(paper, radius = 7.dp.toPx(), center = p)
+                    drawCircle(pine, radius = 7.dp.toPx(), center = p, style = Stroke(2.dp.toPx()))
+                    drawCircle(pine, radius = 3.dp.toPx(), center = p)
+                }
+                // Latest check-in: the chart's amber dot.
                 val dotAlpha = ((reveal - 0.85f) / 0.15f).coerceIn(0f, 1f)
-                if (dotAlpha > 0f) {
+                if (dotAlpha > 0f && selected != points.lastIndex) {
                     drawCircle(paper.copy(alpha = dotAlpha), radius = 7.dp.toPx(), center = points.last())
                     drawCircle(amber.copy(alpha = dotAlpha), radius = 5.dp.toPx(), center = points.last())
                 }
@@ -733,6 +1222,12 @@ private fun MoodChart(entries: List<Pair<LocalDate, Int>>, summary: String) {
                 modifier = Modifier.weight(1f),
             )
             Text(
+                "Tap or drag to explore",
+                style = MaterialTheme.typography.bodySmall,
+                color = MindTheme.colors.textMuted,
+            )
+            Spacer(Modifier.width(MindSpacing.sm))
+            Text(
                 entries.lastOrNull()?.first
                     ?.format(DateTimeFormatter.ofPattern("d MMM")) ?: "",
                 style = MaterialTheme.typography.bodySmall,
@@ -742,8 +1237,134 @@ private fun MoodChart(entries: List<Pair<LocalDate, Int>>, summary: String) {
     }
 }
 
+/**
+ * Five weeks of practice as a heatmap, from real active days, mood
+ * check-ins and completed tasks in the snapshot. Quiet sage to pine;
+ * today ringed. No data, no colour — cells stay soil-pale.
+ */
+@Composable
+private fun StreakHeatmap(snap: Snapshot, today: LocalDate) {
+    val moodDays = snap.moods.map { LocalDate.ofEpochDay(it.epochDay) }.toSet()
+    // Full-history practice days (not snap.tasks, which is today only and
+    // made past days structurally paler than today).
+    val practiceDays = snap.worksheets.filter { it.status == "completed" }
+        .map {
+            java.time.Instant.ofEpochMilli(it.updatedAt)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        }.toSet() + snap.behaviorals.filter { it.done }
+        .map { LocalDate.ofEpochDay(it.epochDay) }
+    val coveredDays = snap.retention?.coveredDays ?: snap.activeDays
+    val start = today.minusDays(34)
+    val days = (0..34).map { start.plusDays(it.toLong()) }
+    fun intensity(day: LocalDate): Int {
+        var n = 0
+        if (day in coveredDays) n++
+        if (day in moodDays) n++
+        if (day in practiceDays) n++
+        return n
+    }
+    val activeCount = days.count { intensity(it) > 0 }
+    Column(
+        Modifier.semantics {
+            contentDescription = "Practice heatmap: active on $activeCount of the last 35 days"
+        },
+    ) {
+        days.chunked(7).forEachIndexed { rowIndex, week ->
+            if (rowIndex > 0) Spacer(Modifier.height(MindSpacing.xxs))
+            Row(horizontalArrangement = Arrangement.spacedBy(MindSpacing.xxs)) {
+                week.forEach { day ->
+                    val n = intensity(day)
+                    val cellColor = when (n) {
+                        0 -> MaterialTheme.colorScheme.surfaceContainerLow
+                        1 -> MindTheme.colors.sageTint
+                        2 -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
+                        else -> MaterialTheme.colorScheme.primary
+                    }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(MindRadius.chip))
+                            .background(cellColor)
+                            .then(
+                                if (day == today) {
+                                    Modifier.border(
+                                        2.dp,
+                                        MaterialTheme.colorScheme.primary,
+                                        RoundedCornerShape(MindRadius.chip),
+                                    )
+                                } else Modifier,
+                            ),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(MindSpacing.xs))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Last 35 days · active on $activeCount",
+                style = MaterialTheme.typography.bodySmall,
+                color = MindTheme.colors.textMuted,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "Less",
+                style = MaterialTheme.typography.bodySmall,
+                color = MindTheme.colors.textMuted,
+            )
+            Spacer(Modifier.width(MindSpacing.xxs))
+            listOf(
+                MaterialTheme.colorScheme.surfaceContainerLow,
+                MindTheme.colors.sageTint,
+                MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f),
+                MaterialTheme.colorScheme.primary,
+            ).forEach { c ->
+                Box(
+                    Modifier
+                        .size(12.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(c),
+                )
+                Spacer(Modifier.width(MindSpacing.xxs))
+            }
+            Text(
+                "More",
+                style = MaterialTheme.typography.bodySmall,
+                color = MindTheme.colors.textMuted,
+            )
+        }
+    }
+}
+
+/** Stat row whose figure counts up; [suffix] rides quietly after it. */
+@Composable
+private fun StatCountRow(label: String, value: Int, suffix: String = "") {
+    FlatRow(
+        title = label,
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CountUpText(
+                    value,
+                    MaterialTheme.typography.titleSmall,
+                    MaterialTheme.colorScheme.onSurface,
+                    Modifier,
+                )
+                if (suffix.isNotEmpty()) {
+                    Text(suffix, style = MaterialTheme.typography.titleSmall)
+                }
+            }
+        },
+    )
+}
+
 @Composable
 fun InsightsScreen(vm: AppViewModel, snap: Snapshot, navigate: (Screen) -> Unit) {
+    // Lane C: weekly review lives under Insights, no extra route needed.
+    var showWeeklyReview by remember { mutableStateOf(false) }
+    if (showWeeklyReview) {
+        WeeklyReviewScreen(vm, snap) { showWeeklyReview = false }
+        return
+    }
     val entries = snap.moods.map { LocalDate.ofEpochDay(it.epochDay) to it.score }
     val stats = moodStats(entries)
     val streak = snap.streak(vm.today)
@@ -763,21 +1384,46 @@ fun InsightsScreen(vm: AppViewModel, snap: Snapshot, navigate: (Screen) -> Unit)
     ) {
         if (entries.isEmpty()) {
             Column(Modifier.entrance(1)) {
-                EmptyState(
-                    title = "Nothing to show yet",
-                    message = "Check in with your mood for a few days and patterns will appear here.",
+                GardenEmptyState(
+                    title = "Your garden is waiting",
+                    message = "Check in with your mood for a few days and " +
+                        "patterns from your own days will grow here — " +
+                        "nothing is guessed before then.",
+                    actionLabel = "Mood check-in",
+                    onAction = { navigate(Screen.MoodCheckin) },
+                    secondaryLabel = "Talk with Mindy instead",
+                    onSecondary = { navigate(Screen.Mindy) },
                 )
-                PrimaryButton("Mood check-in") { navigate(Screen.MoodCheckin) }
+                Spacer(Modifier.height(MindSpacing.md))
+                GardenWeek(snap, vm.today)
+                Spacer(Modifier.height(MindSpacing.sm))
+                QuietButton("Your weekly review") { showWeeklyReview = true }
             }
             return@Page
         }
 
         Column(Modifier.entrance(1)) {
+            FlatRow(
+                title = "Your weekly review",
+                subtitle = "The week in one page, plus one gentle suggestion",
+                chevron = true,
+                showDivider = false,
+                onClick = { showWeeklyReview = true },
+            )
+            SectionTitle("Your garden week")
+            Tile(modifier = Modifier.fillMaxWidth()) {
+                GardenWeek(snap, vm.today)
+            }
+        }
+
+        Column(Modifier.entrance(2)) {
             SectionTitle("Mood over time")
             if (chartEntries.size < 3) {
                 EmptyState(
                     title = "A few more check-ins",
                     message = "With three or more check-ins, your mood line will draw itself here.",
+                    actionLabel = "Mood check-in",
+                    onAction = { navigate(Screen.MoodCheckin) },
                 )
             } else {
                 MoodChart(
@@ -787,7 +1433,7 @@ fun InsightsScreen(vm: AppViewModel, snap: Snapshot, navigate: (Screen) -> Unit)
                 )
                 Spacer(Modifier.height(MindSpacing.sm))
                 Text(
-                    "Average ${"%.1f".format(stats.average)} of 5 across ${stats.count} check-ins, " +
+                    "Average ${"%.1f".format(stats.average)} of 5 across ${stats.count} days, " +
                         when {
                             stats.trend > 0.3 -> "trending up."
                             stats.trend < -0.3 -> "trending down. Be gentle with yourself."
@@ -799,55 +1445,142 @@ fun InsightsScreen(vm: AppViewModel, snap: Snapshot, navigate: (Screen) -> Unit)
             }
         }
 
-        Column(Modifier.entrance(2)) {
-            SectionTitle("Your practice")
-            StatRow("Current streak", if (streak == 1) "1 day" else "$streak days")
-            StatRow("MindPoints", "${snap.totalPoints}")
-            StatRow(
-                "Check-ins this month",
-                "$checkinDaysThisMonth of ${vm.today.dayOfMonth} days",
-            )
-            StatRow("Worksheets completed", "$worksheetsDone")
-            StatRow("Lessons completed", "$lessonsDone")
-            StatRow("Behavioural plans completed", "${snap.behaviorals.count { it.done }}")
-            StatRow("Challenges completed", "${snap.challenges.count { it.completed }}")
+        Column(Modifier.entrance(3)) {
+            SectionTitle("Days you showed up")
+            StreakHeatmap(snap, vm.today)
         }
 
-        Column(Modifier.entrance(3)) {
+        Column(Modifier.entrance(4)) {
+            SectionTitle("Your practice")
+            StatCountRow("Current streak", streak, if (streak == 1) " day" else " days")
+            StatCountRow("MindPoints", snap.totalPoints)
+            StatCountRow(
+                "Check-ins this month",
+                checkinDaysThisMonth,
+                " of ${vm.today.dayOfMonth} days",
+            )
+            StatCountRow("Worksheets completed", worksheetsDone)
+            StatCountRow("Lessons completed", lessonsDone)
+            StatCountRow("Behavioural plans completed", snap.behaviorals.count { it.done })
+            StatCountRow("Challenges completed", snap.challenges.count { it.completed })
+        }
+
+        Column(Modifier.entrance(5)) {
             SectionTitle("What seems to help")
             // Descriptive only: a tag needs at least three check-ins before
             // its average is shown, and the caveat stays on screen.
+            // Mindful activities vs your overall per-day average. Emotion
+            // tags are excluded: "Happy" sitting on high-mood days is
+            // tautology, not evidence something helps.
+            val dayScores = snap.moods.groupBy { LocalDate.ofEpochDay(it.epochDay) }
+                .mapValues { (_, v) -> v.map { it.score }.average() }
+            val overallAvg = dayScores.values.average()
             val tagAverages = snap.moods
                 .flatMap { mood ->
-                    mood.tags.split(",").filter { it.isNotBlank() }
-                        .map { tag -> tag.trim() to mood.score }
+                    val day = LocalDate.ofEpochDay(mood.epochDay)
+                    mood.mindfulActivities.split(",").filter { it.isNotBlank() }
+                        .map { key ->
+                            com.evertrail.mindbuddy.data.moodSection("mindful_activity")
+                                .labelFor(key.trim()) to day
+                        }
                 }
                 .groupBy({ it.first }, { it.second })
+                .mapValues { (_, days) -> days.distinct() }
                 .filterValues { it.size >= 3 }
-                .map { (tag, scores) -> Triple(tag, scores.average(), scores.size) }
-                .sortedByDescending { it.second }
+                .map { (tag, days) ->
+                    Triple(tag, days.map { dayScores[it] ?: overallAvg }.average(), days.size)
+                }
+                .sortedByDescending { it.second - overallAvg }
                 .take(3)
             if (tagAverages.isEmpty()) {
-                Text(
-                    "Tag feelings in your check-ins. After a few entries with the " +
-                        "same tag, patterns from your own days will show here.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MindTheme.colors.textSecondary,
-                )
+                Tile(modifier = Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SproutAvatar(44.dp, false)
+                        Spacer(Modifier.width(MindSpacing.sm))
+                        Text(
+                            "Log mindful activities in your check-ins. After a few days with the " +
+                                "same tag, patterns from your own days will show here.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MindTheme.colors.textSecondary,
+                        )
+                    }
+                }
             } else {
                 Text(
                     "From your own check-ins. A pattern is a hint, not proof of cause.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MindTheme.colors.textMuted,
                 )
-                Spacer(Modifier.height(MindSpacing.xs))
-                tagAverages.forEach { (tag, average, count) ->
-                    FlatRow(
-                        title = tag,
-                        trailing = "mood ${"%.1f".format(average)} · $count check-ins",
-                    )
+                Spacer(Modifier.height(MindSpacing.sm))
+                tagAverages.forEachIndexed { index, (tag, average, count) ->
+                    if (index > 0) Spacer(Modifier.height(MindSpacing.sm))
+                    Tile(modifier = Modifier.fillMaxWidth(), emphasised = index == 0) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                tag,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                "mood ${"%.1f".format(average)} · $count days",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MindTheme.colors.textSecondary,
+                            )
+                        }
+                        Spacer(Modifier.height(MindSpacing.sm))
+                        ProgressLine(
+                            progress = (average / 5.0).toFloat().coerceIn(0f, 1f),
+                            showAmberDot = false,
+                            contentDescription = "Average mood ${"%.1f".format(average)} of 5 on $tag days",
+                        )
+                    }
                 }
             }
+        }
+
+        Column(Modifier.entrance(6)) {
+            SectionTitle("Energy and mood")
+            val energy = energyMood(snap.moodPoints())
+            if (energy.sampleSize < MIN_CORRELATION_N) {
+                Text(
+                    "Not enough data yet: after $MIN_CORRELATION_N days of check-ins, " +
+                        "how your energy and mood move together will show here. " +
+                        "This uses the energy you " +
+                        "log at check-in — labelled as what it is.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MindTheme.colors.textMuted,
+                )
+            } else {
+                EnergyMoodBars(energy)
+                SleepEnergyNote(snap.moodPoints())
+            }
+        }
+
+        Column(Modifier.entrance(7)) {
+            SectionTitle("Feelings that visit most")
+            val tags = snap.topTags()
+            if (tags.isEmpty()) {
+                Text(
+                    "No feeling tags yet. Tagging a feeling at check-in is " +
+                        "what lets patterns grow here.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MindTheme.colors.textMuted,
+                )
+            } else {
+                Text(
+                    "How often each feeling was tagged, and the mood that " +
+                        "came with it. Averages appear after three tags.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MindTheme.colors.textMuted,
+                )
+                Spacer(Modifier.height(MindSpacing.sm))
+                TagFrequencyBars(tags)
+            }
+        }
+
+        Column(Modifier.entrance(8)) {
+            SectionTitle("Practice and mood")
+            PracticeEffectSection(snap)
             Spacer(Modifier.height(MindSpacing.lg))
             QuietButton("Mood history") { navigate(Screen.History) }
         }
@@ -861,64 +1594,147 @@ fun HistoryScreen(vm: AppViewModel, snap: Snapshot, onDone: () -> Unit) {
     var armedDeleteId by remember { mutableStateOf<Long?>(null) }
     Page(title = "Mood history", subtitle = "Newest first", onBack = onDone) {
         if (snap.moods.isEmpty()) {
-            EmptyState(
-                title = "No check-ins yet",
-                message = "Your mood check-ins will gather here, one day at a time.",
-            )
+            Column(Modifier.entrance(1)) {
+                GardenEmptyState(
+                    title = "No check-ins yet",
+                    message = "Your mood check-ins will gather here, one day " +
+                        "at a time. The first one takes about a minute.",
+                    actionLabel = "Back to profile",
+                    onAction = onDone,
+                )
+            }
             return@Page
         }
         Column(Modifier.entrance(1)) {
-            snap.moods.forEach { mood ->
+            var lastDay: LocalDate? = null
+            snap.moods.forEachIndexed { index, mood ->
                 val date = LocalDate.ofEpochDay(mood.epochDay)
                 val dateLabel = date.format(DateTimeFormatter.ofPattern("EEE d MMM"))
                 val level = MoodLevel.fromScore(mood.score.coerceIn(1, 5)) ?: MoodLevel.Okay
                 val armed = armedDeleteId == mood.id
-                FlatRow(
-                    title = level.label,
-                    subtitle = listOf(
-                        dateLabel,
-                        "energy ${mood.energy} of 10",
-                        mood.tags.replace(",", ", "),
-                        mood.note,
-                    ).filter { it.isNotBlank() }.joinToString(" · "),
-                    leading = {
-                        Box(Modifier.size(MindIconSize.chip), contentAlignment = Alignment.Center) {
-                            MoodFaceIcon(level, size = 32.dp)
+                val isLast = index == snap.moods.lastIndex
+                if (date != lastDay) {
+                    lastDay = date
+                    Spacer(Modifier.height(if (index == 0) MindSpacing.xs else MindSpacing.md))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.width(52.dp))
+                        Text(
+                            when (date) {
+                                vm.today -> "Today"
+                                vm.today.minusDays(1) -> "Yesterday"
+                                else -> date.format(DateTimeFormatter.ofPattern("EEEE d MMMM"))
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Spacer(Modifier.height(MindSpacing.xs))
+                }
+                // Timeline row: mood face as the day node, a hairline stem
+                // running down to the next entry.
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.width(52.dp).fillMaxHeight(),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(MindTheme.colors.sageTint),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MoodFaceIcon(level, size = 30.dp)
                         }
-                    },
-                    trailingContent = {
-                        if (armed) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .heightIn(min = MindSpacing.touchTarget)
-                                    .clickable {
-                                        armedDeleteId = null
-                                        vm.act { deleteMood(mood.id) }
+                        if (!isLast) {
+                            val stem = MindTheme.colors.hairline
+                            Canvas(Modifier.width(2.dp).weight(1f)) {
+                                drawLine(
+                                    stem,
+                                    Offset(size.width / 2f, 0f),
+                                    Offset(size.width / 2f, size.height),
+                                    strokeWidth = 2.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(MindSpacing.sm))
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .padding(bottom = if (isLast) 0.dp else MindSpacing.md),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(MindRadius.inner),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (armed) MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                                else MindTheme.colors.hairline,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(
+                                    start = MindSpacing.md,
+                                    end = MindSpacing.xs,
+                                    top = MindSpacing.sm,
+                                    bottom = MindSpacing.sm,
+                                ),
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(level.label, style = MaterialTheme.typography.titleMedium)
+                                    val detail = listOf(
+                                        dateLabel,
+                                        "energy ${mood.energy} of 10",
+                                        mood.tags.replace(",", ", "),
+                                        mood.note,
+                                    ).filter { it.isNotBlank() }.joinToString(" · ")
+                                    Text(
+                                        detail,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MindTheme.colors.textMuted,
+                                    )
+                                }
+                                // Two-tap delete, kept exactly: first tap
+                                // arms, second tap removes.
+                                if (armed) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .heightIn(min = MindSpacing.touchTarget)
+                                            .clickable {
+                                                armedDeleteId = null
+                                                vm.act { deleteMood(mood.id) }
+                                            }
+                                            .padding(horizontal = MindSpacing.sm),
+                                    ) {
+                                        Text(
+                                            "Delete",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
                                     }
-                                    .padding(horizontal = MindSpacing.sm),
-                            ) {
-                                Text(
-                                    "Delete",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                            }
-                        } else {
-                            IconButton(
-                                onClick = { armedDeleteId = mood.id },
-                                modifier = Modifier.size(MindSpacing.touchTarget),
-                            ) {
-                                Icon(
-                                    Icons.Filled.Delete,
-                                    contentDescription = "Delete check-in from $dateLabel",
-                                    tint = MindTheme.colors.textMuted,
-                                    modifier = Modifier.size(MindIconSize.standard),
-                                )
+                                } else {
+                                    IconButton(
+                                        onClick = { armedDeleteId = mood.id },
+                                        modifier = Modifier.size(MindSpacing.touchTarget),
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Delete,
+                                            contentDescription = "Delete check-in from $dateLabel",
+                                            tint = MindTheme.colors.textMuted,
+                                            modifier = Modifier.size(MindIconSize.standard),
+                                        )
+                                    }
+                                }
                             }
                         }
-                    },
-                )
+                    }
+                }
             }
             if (armedDeleteId != null) {
                 Spacer(Modifier.height(MindSpacing.sm))
@@ -938,55 +1754,156 @@ fun HistoryScreen(vm: AppViewModel, snap: Snapshot, onDone: () -> Unit) {
 fun PointsScreen(snap: Snapshot, onDone: () -> Unit) {
     val level = levelFor(snap.totalPoints)
     val toNext = pointsToNextLevel(snap.totalPoints)
-    val nextThreshold = LEVELS.firstOrNull { it.threshold > snap.totalPoints }?.threshold
-    val levelProgress = if (nextThreshold == null) 1f else {
-        val band = (nextThreshold - level.threshold).coerceAtLeast(1)
+    val nextLevel = LEVELS.firstOrNull { it.threshold > snap.totalPoints }
+    val earnedCount = LEVELS.count { snap.totalPoints >= it.threshold }
+    val levelProgress = if (nextLevel == null) 1f else {
+        val band = (nextLevel.threshold - level.threshold).coerceAtLeast(1)
         ((snap.totalPoints - level.threshold).toFloat() / band).coerceIn(0f, 1f)
     }
 
     Page(title = "MindPoints", subtitle = "A quiet record of practice", onBack = onDone) {
         Column(Modifier.entrance(1)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(
-                    painterResource(badgeRes(level.badgeResName)),
-                    contentDescription = level.name,
-                    modifier = Modifier.size(56.dp),
-                )
-                Spacer(Modifier.width(MindSpacing.md))
-                Column {
-                    Text(level.name, style = MaterialTheme.typography.headlineSmall)
-                    Spacer(Modifier.height(MindSpacing.xxs))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Image(
-                            painterResource(R.drawable.mindpoint_coin),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
+            Tile(modifier = Modifier.fillMaxWidth(), emphasised = true) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(contentAlignment = Alignment.Center) {
+                        ProgressRing(
+                            progress = levelProgress,
+                            size = 88.dp,
+                            strokeWidth = 5.dp,
+                            contentDescription = toNext?.let { "$it points to the next level" }
+                                ?: "Top level reached",
                         )
-                        Spacer(Modifier.width(MindSpacing.xs))
+                        Image(
+                            painterResource(badgeRes(level.badgeResName)),
+                            contentDescription = level.name,
+                            modifier = Modifier.size(56.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(MindSpacing.md))
+                    Column(Modifier.weight(1f)) {
+                        Text(level.name, style = MaterialTheme.typography.headlineSmall)
+                        Spacer(Modifier.height(MindSpacing.xxs))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Image(
+                                painterResource(R.drawable.mindpoint_coin),
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(Modifier.width(MindSpacing.xs))
+                            CountUpText(
+                                snap.totalPoints,
+                                MaterialTheme.typography.titleLarge,
+                                MaterialTheme.colorScheme.onSurface,
+                                Modifier,
+                            )
+                            Spacer(Modifier.width(MindSpacing.xxs))
+                            Text(
+                                "MindPoints",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MindTheme.colors.textSecondary,
+                            )
+                        }
+                        Spacer(Modifier.height(MindSpacing.xxs))
                         Text(
-                            "${snap.totalPoints} MindPoints",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MindTheme.colors.textSecondary,
+                            toNext?.let { "$it points to ${nextLevel?.name ?: "the next level"}" }
+                                ?: "Top level reached",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MindTheme.colors.textMuted,
                         )
                     }
                 }
+                Spacer(Modifier.height(MindSpacing.md))
+                // Growing toward the next badge, node by node. The ring's
+                // amber end-dot is this screen's one amber element.
+                PathNodes(
+                    LEVELS.size,
+                    earnedCount,
+                    Modifier.semantics {
+                        contentDescription = "$earnedCount of ${LEVELS.size} badges earned"
+                    },
+                )
             }
-            Spacer(Modifier.height(MindSpacing.md))
-            // Amber end-dot: this screen's one amber element.
-            ProgressLine(
-                progress = levelProgress,
-                contentDescription = toNext?.let { "$it points to the next level" }
-                    ?: "Top level reached",
-            )
-            Spacer(Modifier.height(MindSpacing.xs))
-            Text(
-                toNext?.let { "$it points to the next level" } ?: "Top level",
-                style = MaterialTheme.typography.bodySmall,
-                color = MindTheme.colors.textMuted,
-            )
         }
 
         Column(Modifier.entrance(2)) {
+            SectionTitle("Badge shelf")
+            Text(
+                "$earnedCount of ${LEVELS.size} earned. Locked badges wait, muted, until their points arrive.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MindTheme.colors.textMuted,
+            )
+            Spacer(Modifier.height(MindSpacing.sm))
+            LEVELS.chunked(5).forEachIndexed { rowIndex, shelf ->
+                if (rowIndex > 0) {
+                    Spacer(Modifier.height(MindSpacing.sm))
+                    HillsDivider(Modifier.fillMaxWidth(), MindTheme.colors.isDark)
+                    Spacer(Modifier.height(MindSpacing.sm))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(MindSpacing.xs)) {
+                    shelf.forEach { badge ->
+                        val earned = snap.totalPoints >= badge.threshold
+                        val isCurrent = badge.name == level.name
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(60.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (earned) MindTheme.colors.sageTint
+                                        else MaterialTheme.colorScheme.surfaceContainerLow,
+                                    )
+                                    .then(
+                                        if (isCurrent) {
+                                            Modifier.border(
+                                                2.dp,
+                                                MaterialTheme.colorScheme.primary,
+                                                CircleShape,
+                                            )
+                                        } else Modifier,
+                                    ),
+                            ) {
+                                Image(
+                                    painterResource(badgeRes(badge.badgeResName)),
+                                    contentDescription = if (earned) {
+                                        "${badge.name}, earned"
+                                    } else {
+                                        "${badge.name}, locked, needs ${badge.threshold} points"
+                                    },
+                                    alpha = if (earned) 1f else 0.45f,
+                                    colorFilter = if (earned) null else {
+                                        ColorFilter.colorMatrix(
+                                            ColorMatrix().apply { setToSaturation(0f) },
+                                        )
+                                    },
+                                    modifier = Modifier.size(48.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(MindSpacing.xxs))
+                            Text(
+                                badge.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (earned) MaterialTheme.colorScheme.onSurface
+                                else MindTheme.colors.textMuted,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                if (earned) "Earned" else "${badge.threshold} pts",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MindTheme.colors.textMuted,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                    repeat(5 - shelf.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+
+        Column(Modifier.entrance(3)) {
             SectionTitle("How points are earned")
             val earnRows: List<Triple<String, ImageVector, String>> = listOf(
                 Triple("Mood record", Icons.Filled.Face, "+5"),
@@ -998,24 +1915,66 @@ fun PointsScreen(snap: Snapshot, onDone: () -> Unit) {
                 Triple("Challenge check-in · completion", Icons.Filled.Favorite, "+5 / +30"),
                 Triple("7-day streak", Icons.Filled.Refresh, "+10"),
             )
-            earnRows.forEach { (label, icon, amount) ->
-                FlatRow(title = label, trailing = amount, icon = icon)
+            earnRows.chunked(2).forEachIndexed { rowIndex, pair ->
+                if (rowIndex > 0) Spacer(Modifier.height(MindSpacing.sm))
+                Row(horizontalArrangement = Arrangement.spacedBy(MindSpacing.sm)) {
+                    pair.forEachIndexed { colIndex, (label, icon, amount) ->
+                        Tile(
+                            modifier = Modifier.weight(1f).heightIn(min = 124.dp),
+                            emphasised = (rowIndex + colIndex) % 2 == 1,
+                        ) {
+                            IconChip(icon, contentDescription = null)
+                            Spacer(Modifier.height(MindSpacing.sm))
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                            Spacer(Modifier.height(MindSpacing.xxs))
+                            Text(
+                                amount,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
             }
         }
 
-        Column(Modifier.entrance(3)) {
+        Column(Modifier.entrance(4)) {
             SectionTitle("Recent activity")
             if (snap.points.isEmpty()) {
-                EmptyState(
-                    title = "No points yet",
-                    message = "Complete a practice today to earn your first points.",
-                )
+                Tile(modifier = Modifier.fillMaxWidth(), emphasised = true) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            painterResource(R.drawable.mindpoint_coin),
+                            contentDescription = null,
+                            modifier = Modifier.size(44.dp),
+                        )
+                        Spacer(Modifier.width(MindSpacing.sm))
+                        Column {
+                            Text("No points yet", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Complete a practice today to earn your first points.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MindTheme.colors.textSecondary,
+                            )
+                        }
+                    }
+                }
             } else {
                 snap.points.take(30).forEach { p ->
                     FlatRow(
                         title = p.reason,
                         subtitle = LocalDate.ofEpochDay(p.epochDay)
                             .format(DateTimeFormatter.ofPattern("d MMM")),
+                        leading = {
+                            Box(Modifier.size(MindIconSize.chip), contentAlignment = Alignment.Center) {
+                                Image(
+                                    painterResource(R.drawable.mindpoint_coin),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(28.dp),
+                                )
+                            }
+                        },
                         trailingContent = {
                             Text(
                                 "+${p.amount}",
@@ -1091,6 +2050,11 @@ fun ProfileScreen(
         (vm.today.toEpochDay() - snap.profile.planStartEpochDay + 1).coerceAtLeast(1)
     } else null
     val streak = snap.streak(vm.today)
+    val nextLevel = LEVELS.firstOrNull { it.threshold > snap.totalPoints }
+    val levelProgress = if (nextLevel == null) 1f else {
+        val band = (nextLevel.threshold - level.threshold).coerceAtLeast(1)
+        ((snap.totalPoints - level.threshold).toFloat() / band).coerceIn(0f, 1f)
+    }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -1100,72 +2064,111 @@ fun ProfileScreen(
                 runCatching {
                     val text = context.contentResolver.openInputStream(uri)
                         ?.bufferedReader()?.readText().orEmpty()
-                    val json = JSONObject(text)
-                    val moods = json.optJSONArray("moods")
-                    var imported = 0
-                    if (moods != null) {
-                        for (i in 0 until moods.length()) {
-                            val m = moods.getJSONObject(i)
-                            vm.repo.addMood(
-                                LocalDate.ofEpochDay(m.optLong("epochDay", vm.today.toEpochDay())),
-                                m.optInt("score", 3),
-                                m.optString("tags").split(",").filter { it.isNotBlank() },
-                                m.optString("note"),
-                                m.optInt("energy", 5),
-                            )
-                            imported++
-                        }
-                    }
+                    val imported = vm.repo.importMoodsJson(text, vm.today)
                     message = "Imported $imported mood entries."
                     vm.refresh()
-                }.onFailure { message = "Import failed: ${it.message}" }
+                }.onFailure {
+                    message = "Import failed, nothing was changed: ${it.message}"
+                }
             }
         }
     }
 
     Page(title = "Profile") {
         Column(Modifier.entrance(1)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                InitialAvatar(
-                    name = snap.profile.name.ifBlank { "Welcome" },
-                    size = 56.dp,
-                )
-                Spacer(Modifier.width(MindSpacing.md))
-                Column {
-                    Text(
-                        snap.profile.name.ifBlank { "Welcome" },
-                        style = MaterialTheme.typography.headlineSmall,
+            // Identity header: the journal-and-sprout mark, who you are,
+            // and the level ring growing around your sprout. The ring's
+            // amber end-dot is this screen's one amber element.
+            Tile(modifier = Modifier.fillMaxWidth(), emphasised = true) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(MindRadius.card))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(
+                            painterResource(R.drawable.app_logo),
+                            contentDescription = "MindBuddy",
+                            modifier = Modifier.size(52.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(MindSpacing.md))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            snap.profile.name.ifBlank { "Welcome" },
+                            style = MaterialTheme.typography.headlineSmall,
+                        )
+                        Text(
+                            "Plan: ${route.planName}" + (planDay?.let { " · Day $it" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MindTheme.colors.textSecondary,
+                        )
+                    }
+                    Box(contentAlignment = Alignment.Center) {
+                        ProgressRing(
+                            progress = levelProgress,
+                            size = 76.dp,
+                            strokeWidth = 5.dp,
+                            contentDescription = "${level.name}, ${snap.totalPoints} MindPoints",
+                        )
+                        SproutAvatar(42.dp, false)
+                    }
+                }
+                Spacer(Modifier.height(MindSpacing.md))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(
+                        painterResource(badgeRes(level.badgeResName)),
+                        contentDescription = level.name,
+                        modifier = Modifier.size(36.dp),
                     )
+                    Spacer(Modifier.width(MindSpacing.sm))
+                    Column(Modifier.weight(1f)) {
+                        Text(level.name, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "$streak-day streak",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MindTheme.colors.textSecondary,
+                        )
+                    }
+                    Image(
+                        painterResource(R.drawable.mindpoint_coin),
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.width(MindSpacing.xxs))
+                    CountUpText(
+                        snap.totalPoints,
+                        MaterialTheme.typography.titleMedium,
+                        MaterialTheme.colorScheme.onSurface,
+                        Modifier,
+                    )
+                    Spacer(Modifier.width(MindSpacing.xxs))
                     Text(
-                        "Plan: ${route.planName}" + (planDay?.let { " · Day $it" } ?: ""),
+                        "MindPoints",
                         style = MaterialTheme.typography.bodySmall,
                         color = MindTheme.colors.textSecondary,
                     )
                 }
             }
-            Spacer(Modifier.height(MindSpacing.sm))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // The amber dot is this screen's one amber element.
-                val amber = MindTheme.colors.amber
-                Canvas(Modifier.size(8.dp)) {
-                    drawCircle(amber, radius = size.minDimension / 2f, center = center)
-                }
-                Spacer(Modifier.width(MindSpacing.xs))
-                Text(
-                    "$streak-day streak · ${snap.totalPoints} MindPoints · ${level.name}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MindTheme.colors.textSecondary,
-                )
-            }
             if (message != null) {
+                val failed = message!!.contains("failed", ignoreCase = true)
                 Spacer(Modifier.height(MindSpacing.sm))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    AnimatedTick(done = true, size = 20.dp)
-                    Spacer(Modifier.width(MindSpacing.xs))
+                    if (!failed) {
+                        AnimatedTick(done = true, size = 20.dp)
+                        Spacer(Modifier.width(MindSpacing.xs))
+                    }
                     Text(
-                        message!!,
+                        if (failed) {
+                            "That did not work, and nothing was changed. ${message!!}"
+                        } else {
+                            message!!
+                        },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = if (failed) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.primary,
                     )
                 }
             }
@@ -1173,42 +2176,45 @@ fun ProfileScreen(
 
         Column(Modifier.entrance(2)) {
             SectionTitle("Your practice")
-            FlatRow(
-                title = "Insights",
-                subtitle = "Mood trends and practice stats",
-                chevron = true,
-                leading = { IconChip(Icons.Filled.Star, contentDescription = null) },
-                onClick = { navigate(Screen.Insights) },
-            )
-            FlatRow(
-                title = "Mood history",
-                subtitle = "Journal entries",
-                chevron = true,
-                leading = { IconChip(Icons.Filled.DateRange, contentDescription = null) },
-                onClick = { navigate(Screen.History) },
-            )
-            FlatRow(
-                title = "MindPoints and levels",
-                subtitle = level.name,
-                chevron = true,
-                leading = {
-                    Box(Modifier.size(MindIconSize.chip), contentAlignment = Alignment.Center) {
-                        Image(
-                            painterResource(R.drawable.mindpoint_coin),
-                            contentDescription = null,
-                            modifier = Modifier.size(28.dp),
-                        )
-                    }
-                },
-                onClick = { navigate(Screen.Points) },
-            )
-            FlatRow(
-                title = "Retake the quiz",
-                subtitle = "Rebuild your personal plan",
-                chevron = true,
-                leading = { IconChip(Icons.Filled.Refresh, contentDescription = null) },
-                onClick = { navigate(Screen.Onboarding) },
-            )
+            Tile(modifier = Modifier.fillMaxWidth()) {
+                FlatRow(
+                    title = "Insights",
+                    subtitle = "Mood trends and practice stats",
+                    chevron = true,
+                    leading = { IconChip(Icons.Filled.Star, contentDescription = null) },
+                    onClick = { navigate(Screen.Insights) },
+                )
+                FlatRow(
+                    title = "Mood history",
+                    subtitle = "Journal entries",
+                    chevron = true,
+                    leading = { IconChip(Icons.Filled.DateRange, contentDescription = null) },
+                    onClick = { navigate(Screen.History) },
+                )
+                FlatRow(
+                    title = "MindPoints and levels",
+                    subtitle = level.name,
+                    chevron = true,
+                    leading = {
+                        Box(Modifier.size(MindIconSize.chip), contentAlignment = Alignment.Center) {
+                            Image(
+                                painterResource(R.drawable.mindpoint_coin),
+                                contentDescription = null,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                    },
+                    onClick = { navigate(Screen.Points) },
+                )
+                FlatRow(
+                    title = "Retake the quiz",
+                    subtitle = "Rebuild your personal plan",
+                    chevron = true,
+                    showDivider = false,
+                    leading = { IconChip(Icons.Filled.Refresh, contentDescription = null) },
+                    onClick = { navigate(Screen.Onboarding) },
+                )
+            }
         }
 
         Column(Modifier.entrance(3)) {
@@ -1239,27 +2245,30 @@ fun ProfileScreen(
                 color = MindTheme.colors.textMuted,
             )
             Spacer(Modifier.height(MindSpacing.xs))
-            Route.entries.forEach { r ->
-                FlatRow(
-                    title = r.title,
-                    subtitle = r.planName,
-                    selected = r == route,
-                    leading = {
-                        Box(Modifier.size(MindIconSize.chip), contentAlignment = Alignment.Center) {
-                            RadioMark(r == route)
-                        }
-                    },
-                    onClick = {
-                        vm.act {
-                            saveProfile(
-                                snap.profile.copy(
-                                    routeId = r.id,
-                                    planStartEpochDay = vm.today.toEpochDay(),
-                                ),
-                            )
-                        }
-                    },
-                )
+            Tile(modifier = Modifier.fillMaxWidth()) {
+                Route.entries.forEachIndexed { index, r ->
+                    FlatRow(
+                        title = r.title,
+                        subtitle = r.planName,
+                        selected = r == route,
+                        showDivider = index != Route.entries.lastIndex,
+                        leading = {
+                            Box(Modifier.size(MindIconSize.chip), contentAlignment = Alignment.Center) {
+                                RadioMark(r == route)
+                            }
+                        },
+                        onClick = {
+                            vm.act {
+                                saveProfile(
+                                    snap.profile.copy(
+                                        routeId = r.id,
+                                        planStartEpochDay = vm.today.toEpochDay(),
+                                    ),
+                                )
+                            }
+                        },
+                    )
+                }
             }
 
             SectionTitle("Reminders")
@@ -1267,13 +2276,13 @@ fun ProfileScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
             ) {
-                LineIcon(Icons.Filled.Notifications, contentDescription = null)
+                IconChip(Icons.Filled.Notifications, contentDescription = null)
                 Spacer(Modifier.width(MindSpacing.sm))
                 Column(Modifier.weight(1f)) {
                     Text("Daily reminder", style = MaterialTheme.typography.bodyLarge)
                     Text(
                         if (settings.reminderEnabled) {
-                            "Every day at ${hourLabel(settings.reminderHour)}"
+                            "${settings.reminderDays.size} days a week at ${hourLabel(settings.reminderHour)}"
                         } else {
                             "Off"
                         },
@@ -1305,6 +2314,30 @@ fun ProfileScreen(
                     }
                 }
             }
+            Spacer(Modifier.height(MindSpacing.sm))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(MindSpacing.xs),
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            ) {
+                listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+                    .forEachIndexed { day, label ->
+                        SelectChip(label, day in settings.reminderDays) {
+                            val days = if (day in settings.reminderDays) {
+                                settings.reminderDays - day
+                            } else {
+                                settings.reminderDays + day
+                            }
+                            if (days.isNotEmpty()) {
+                                vm.saveSettings(settings.copy(reminderDays = days))
+                            }
+                        }
+                    }
+            }
+            Text(
+                "On the days you choose — rest days stay quiet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MindTheme.colors.textMuted,
+            )
 
             SectionTitle("Appearance and language")
             Row(horizontalArrangement = Arrangement.spacedBy(MindSpacing.xs)) {
@@ -1326,101 +2359,72 @@ fun ProfileScreen(
 
         Column(Modifier.entrance(4)) {
             SectionTitle("Support and safety")
-            // Crisis support in pine: the one row that should stand out.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MindSpacing.sm),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .clickable {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse("https://findahelpline.org")),
-                        )
-                    }
-                    .padding(vertical = MindSpacing.sm),
-            ) {
-                IconChip(Icons.Filled.Call, contentDescription = null)
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "Help and crisis support",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        "988 US/CA · 116 123 UK/IE · 14416 India · findahelpline.org",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MindTheme.colors.textMuted,
-                    )
-                }
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(MindIconSize.standard),
+            // Locale-picked tap-to-call helplines (24 countries +
+            // International), identical to the Mindy crisis card.
+            CrisisHelpCard()
+            Spacer(Modifier.height(MindSpacing.sm))
+            Tile(modifier = Modifier.fillMaxWidth()) {
+                FlatRow(
+                    title = "Feedback",
+                    subtitle = "No support inbox yet — a real address will " +
+                        "appear here before release. Your data stays on " +
+                        "this device either way.",
+                    leading = { IconChip(Icons.Filled.Email, contentDescription = null) },
+                )
+                FlatRow(
+                    title = "Privacy",
+                    subtitle = "Local-first: your data stays on this device. No accounts, ads or trackers.",
+                    leading = { IconChip(Icons.Filled.Lock, contentDescription = null) },
+                )
+                FlatRow(
+                    title = "Terms",
+                    subtitle = "MindBuddy supports self-reflection; it is not a therapist or a diagnosis.",
+                    showDivider = false,
+                    leading = { IconChip(Icons.Filled.Info, contentDescription = null) },
                 )
             }
-            HairlineDivider()
-            FlatRow(
-                title = "Email support",
-                subtitle = "Feedback and help",
-                chevron = true,
-                leading = { IconChip(Icons.Filled.Email, contentDescription = null) },
-                onClick = {
-                    val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:support@example.com"))
-                        .putExtra(Intent.EXTRA_SUBJECT, "MindBuddy feedback")
-                    runCatching { context.startActivity(intent) }
-                },
-            )
-            FlatRow(
-                title = "Privacy",
-                subtitle = "Local-first: your data stays on this device. No accounts, ads or trackers.",
-                leading = { IconChip(Icons.Filled.Lock, contentDescription = null) },
-            )
-            FlatRow(
-                title = "Terms",
-                subtitle = "MindBuddy supports self-reflection; it is not a therapist or a diagnosis.",
-                leading = { IconChip(Icons.Filled.Info, contentDescription = null) },
-            )
 
             SectionTitle("Your data")
-            FlatRow(
-                title = "Export my data",
-                subtitle = "Share a JSON copy of your journal",
-                chevron = true,
-                leading = { IconChip(Icons.Filled.Share, contentDescription = null) },
-                onClick = {
-                    scope.launch {
-                        val json = vm.repo.exportJson(vm.today)
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "application/json"
-                            putExtra(Intent.EXTRA_SUBJECT, "MindBuddy export")
-                            putExtra(Intent.EXTRA_TEXT, json)
+            Tile(modifier = Modifier.fillMaxWidth()) {
+                FlatRow(
+                    title = "Export my data",
+                    subtitle = "Share a JSON copy of your journal",
+                    chevron = true,
+                    leading = { IconChip(Icons.Filled.Share, contentDescription = null) },
+                    onClick = {
+                        scope.launch {
+                            val json = vm.repo.exportJson(vm.today)
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/json"
+                                putExtra(Intent.EXTRA_SUBJECT, "MindBuddy export")
+                                putExtra(Intent.EXTRA_TEXT, json)
+                            }
+                            runCatching {
+                                context.startActivity(
+                                    Intent.createChooser(intent, "Export MindBuddy data"),
+                                )
+                            }
                         }
-                        runCatching {
-                            context.startActivity(
-                                Intent.createChooser(intent, "Export MindBuddy data"),
-                            )
-                        }
-                    }
-                },
-            )
-            FlatRow(
-                title = "Import mood history",
-                subtitle = "From a JSON export",
-                chevron = true,
-                leading = { IconChip(Icons.Filled.Add, contentDescription = null) },
-                onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
-            )
-            FlatRow(
-                title = "Clear Mindy chat history",
-                subtitle = "Removes chat messages from this device",
-                leading = { IconChip(Icons.Filled.Delete, contentDescription = null) },
-                onClick = {
-                    vm.act { clearChats() }
-                    message = "Chat history cleared."
-                },
-            )
+                    },
+                )
+                FlatRow(
+                    title = "Import mood history",
+                    subtitle = "From a JSON export",
+                    chevron = true,
+                    leading = { IconChip(Icons.Filled.Add, contentDescription = null) },
+                    onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
+                )
+                FlatRow(
+                    title = "Clear Mindy chat history",
+                    subtitle = "Removes chat messages from this device",
+                    showDivider = false,
+                    leading = { IconChip(Icons.Filled.Delete, contentDescription = null) },
+                    onClick = {
+                        vm.act { clearChats() }
+                        message = "Chat history cleared."
+                    },
+                )
+            }
             Spacer(Modifier.height(MindSpacing.md))
             if (!confirmDelete) {
                 DestructiveButton("Delete all my data", filled = false) {
@@ -1452,11 +2456,13 @@ fun ProfileScreen(
             }
 
             Spacer(Modifier.height(MindSpacing.lg))
+            HillsDivider(Modifier.fillMaxWidth(), MindTheme.colors.isDark)
+            Spacer(Modifier.height(MindSpacing.md))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Image(
-                    painterResource(R.drawable.mindpoint_coin),
+                    painterResource(R.drawable.app_logo),
                     contentDescription = null,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(24.dp),
                 )
                 Spacer(Modifier.width(MindSpacing.xs))
                 Text(

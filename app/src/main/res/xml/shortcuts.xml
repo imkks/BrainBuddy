@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher long-press shortcuts. Same "open" extra as the widget;
+     routing in MindBuddyRoot is the coordinator wiring noted in
+     MindBuddyWidget. Until then they open the app. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="mood"
+        android:shortcutShortLabel="@string/shortcut_mood">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.evertrail.mindbuddy.MainActivity"
+            android:targetPackage="com.evertrail.mindbuddy">
+            <extra android:name="open" android:value="mood" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="mindy"
+        android:shortcutShortLabel="@string/shortcut_mindy">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.evertrail.mindbuddy.MainActivity"
+            android:targetPackage="com.evertrail.mindbuddy">
+            <extra android:name="open" android:value="mindy" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

@@ -1,3 +1,6 @@
 <resources>
     <string name="app_name">MindBuddy</string>
+    <string name="widget_description">Today\'s affirmation, your streak, and a one-tap mood check-in.</string>
+    <string name="shortcut_mood">Mood check-in</string>
+    <string name="shortcut_mindy">Talk with Mindy</string>
 </resources>

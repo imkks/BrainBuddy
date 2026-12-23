@@ -57,6 +57,20 @@ val DarkSageTint = Color(0xFF22302A)        // quiet selected/icon-chip fill on 
 val DarkHairline = Color(0xFF2A3530)
 val DarkAmber = Color(0xFFFCBA5F)
 
+// Scene bands (GardenScene / HillsDivider): flat colour, never gradients.
+// Sky shifts by time of day; hills layer far → near in sage → pine steps.
+val SceneSkyDawn = Color(0xFFF7E3C2)
+val SceneSkyDay = Color(0xFFF3ECDD)
+val SceneSkyDusk = Color(0xFFF2D8B8)
+val SceneSkyNight = Color(0xFF14231C)
+val HillFar = Color(0xFFC7D8C4)
+val HillMid = Color(0xFF8DAE92)
+val HillNear = Color(0xFF2C5F47)
+val HillFarDark = Color(0xFF1E3328)
+val HillMidDark = Color(0xFF2A4A38)
+val HillNearDark = Color(0xFF38634C)
+val MoonPaper = Color(0xFFEDE6D4)
+
 /**
  * Roles Material's scheme has no slot for. Read via `MindTheme.colors`.
  * [textPrimary]/[textSecondary]/[textMuted] are the only three text colours;
@@ -212,17 +226,22 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(MindRadius.sheet),
 )
 
-// System sans, sentence case, weights 400/500/600 only, no tracking on small text.
-private fun style(weight: FontWeight, size: Int, line: Int) = TextStyle(
+// System sans, sentence case, weights 400/500/600 only, no tracking on small
+// text; display steps get a touch of tight tracking, as large type allows.
+private fun style(weight: FontWeight, size: Int, line: Int, tracking: Float = 0f) = TextStyle(
     fontFamily = FontFamily.SansSerif,
     fontWeight = weight,
     fontSize = size.sp,
     lineHeight = line.sp,
-    letterSpacing = 0.sp,
+    letterSpacing = tracking.sp,
 )
 
 private val AppTypography = Typography(
-    displaySmall = style(FontWeight.Medium, 32, 40),
+    // Display steps for the greeting / affirmation moments (Stitch headlines
+    // were serif; per plan we keep system sans and take the scale + air).
+    displayLarge = style(FontWeight.Medium, 40, 48, tracking = -0.5f),
+    displayMedium = style(FontWeight.Medium, 34, 42, tracking = -0.4f),
+    displaySmall = style(FontWeight.Medium, 32, 40, tracking = -0.3f),
     headlineLarge = style(FontWeight.Medium, 28, 36),
     headlineMedium = style(FontWeight.Medium, 24, 32),
     headlineSmall = style(FontWeight.Medium, 20, 28),

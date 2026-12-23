@@ -19,7 +19,7 @@ import com.evertrail.mindbuddy.ui.theme.MindTheme
 /**
  * Flat line illustrations in the journal world — the one rich moment on a
  * screen (onboarding welcome, empty states). Pine/sage line work on paper,
- * a single amber bookmark. No gradients, no glow, no clip-art people.
+ * a single amber bookmark or sun. No gradients, no glow, no clip-art people.
  */
 
 /**
@@ -52,11 +52,30 @@ fun JournalPlantIllustration(
         fun x(f: Float) = w * f
         fun y(f: Float) = h * f
 
-        // Ground line the journal and pot rest on.
+        // The garden's edge: a soft hill band the journal and pot rest on.
+        val hill = Path().apply {
+            moveTo(x(0.02f), y(0.92f))
+            quadraticBezierTo(x(0.30f), y(0.78f), x(0.55f), y(0.86f))
+            quadraticBezierTo(x(0.78f), y(0.93f), x(0.98f), y(0.84f))
+            lineTo(x(0.98f), y(0.98f))
+            lineTo(x(0.02f), y(0.98f))
+            close()
+        }
+        drawPath(hill, sage.copy(alpha = 0.65f))
         drawLine(
             hairline, Offset(x(0.08f), y(0.84f)), Offset(x(0.92f), y(0.84f)),
             strokeWidth = stroke, cap = StrokeCap.Round,
         )
+        // Two distant birds, same stroke as the garden scene.
+        listOf(Offset(x(0.80f), y(0.14f)) to x(0.035f), Offset(x(0.885f), y(0.20f)) to x(0.027f))
+            .forEach { (c, s) ->
+                val wings = Path().apply {
+                    moveTo(c.x - s, c.y)
+                    quadraticBezierTo(c.x - s * 0.4f, c.y - s * 0.55f, c.x, c.y)
+                    quadraticBezierTo(c.x + s * 0.4f, c.y - s * 0.55f, c.x + s, c.y)
+                }
+                drawPath(wings, muted.copy(alpha = 0.7f), style = Stroke(stroke, cap = StrokeCap.Round))
+            }
 
         // Open journal: two pages meeting at a centre spine, slight page curve.
         val bookLeft = x(0.14f); val bookRight = x(0.66f)
@@ -163,6 +182,7 @@ fun SproutIllustration(
 ) {
     val pine = MindTheme.colors.pine
     val sage = MindTheme.colors.sageTint
+    val amber = MindTheme.colors.amber
     Canvas(
         modifier
             .aspectRatio(1f)
@@ -178,6 +198,36 @@ fun SproutIllustration(
         fun x(f: Float) = w * f
         fun y(f: Float) = h * f
         val cx = x(0.5f)
+        // Hill the pot sits on, dotted path arriving, one small amber sun.
+        val hill = Path().apply {
+            moveTo(x(0.04f), y(0.94f))
+            quadraticBezierTo(x(0.35f), y(0.82f), x(0.62f), y(0.90f))
+            quadraticBezierTo(x(0.82f), y(0.96f), x(0.96f), y(0.88f))
+            lineTo(x(0.96f), y(1f))
+            lineTo(x(0.04f), y(1f))
+            close()
+        }
+        drawPath(hill, sage.copy(alpha = 0.65f))
+        listOf(0.14f to 0.955f, 0.24f to 0.93f, 0.34f to 0.915f).forEach { (fx, fy) ->
+            drawCircle(pine.copy(alpha = 0.45f), radius = stroke * 1.1f, center = Offset(x(fx), y(fy)))
+        }
+        val sunC = Offset(x(0.82f), y(0.16f))
+        drawCircle(amber, radius = x(0.045f), center = sunC)
+        for (i in 0 until 8) {
+            val angle = i * Math.PI / 4.0
+            drawLine(
+                amber,
+                Offset(
+                    sunC.x + (x(0.07f) * kotlin.math.cos(angle)).toFloat(),
+                    sunC.y + (x(0.07f) * kotlin.math.sin(angle)).toFloat(),
+                ),
+                Offset(
+                    sunC.x + (x(0.10f) * kotlin.math.cos(angle)).toFloat(),
+                    sunC.y + (x(0.10f) * kotlin.math.sin(angle)).toFloat(),
+                ),
+                strokeWidth = stroke, cap = StrokeCap.Round,
+            )
+        }
         // Pot.
         val pot = Path().apply {
             moveTo(x(0.30f), y(0.58f))

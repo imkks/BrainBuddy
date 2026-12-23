@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -37,14 +38,12 @@ import androidx.compose.ui.unit.dp
 import com.evertrail.mindbuddy.ui.theme.MindIconSize
 import com.evertrail.mindbuddy.ui.theme.MindRadius
 import com.evertrail.mindbuddy.ui.theme.MindTheme
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
  * One line-icon set: material-icons-core (never extended) plus the drawn
  * marks below. One size ([MindIconSize.standard]), one stroke, colour from
  * the text role — icons never get their own colours. Mood faces and the
- * sun are Canvas-drawn, never emoji.
+ * moon are Canvas-drawn, never emoji. The amber sun is SunMark in Scenes.kt.
  */
 
 /** The five mood levels, score 1–5. Labels are the product's words. */
@@ -108,6 +107,7 @@ fun MoodSelector(
     modifier: Modifier = Modifier,
     onPick: (Int) -> Unit,
 ) {
+    val reducedMotion = rememberReducedMotion()
     Row(
         modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -125,6 +125,11 @@ fun MoodSelector(
                 animationSpec = tween(MindMotion.fastMs, easing = MindMotion.easing),
                 label = "moodFill",
             )
+            val pop by animateFloatAsState(
+                targetValue = if (isSelected && !reducedMotion) 1.10f else 1f,
+                animationSpec = tween(MindMotion.standardMs, easing = MindMotion.easing),
+                label = "moodPop",
+            )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.selectable(
@@ -140,7 +145,11 @@ fun MoodSelector(
                         .clip(RoundedCornerShape(MindRadius.inner))
                         .background(fill),
                 ) {
-                    MoodFaceIcon(level, color = faceColor)
+                    MoodFaceIcon(
+                        level,
+                        color = faceColor,
+                        modifier = Modifier.graphicsLayer { scaleX = pop; scaleY = pop },
+                    )
                 }
                 Text(
                     level.label,
@@ -155,14 +164,14 @@ fun MoodSelector(
 }
 
 /**
- * The amber sun — the signature mark, and usually the one amber element on
- * a screen. Decorative by default.
+ * Crescent moon in a text-role colour, for evening/wind-down rows.
+ * (The amber sun lives in Scenes.kt as SunMark — one definition only.)
  */
 @Composable
-fun SunMark(
+fun MoonMark(
     modifier: Modifier = Modifier,
     size: Dp = MindIconSize.standard,
-    color: Color = MindTheme.colors.amber,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     contentDescription: String? = null,
 ) {
     Canvas(
@@ -174,22 +183,21 @@ fun SunMark(
                 } else Modifier,
             ),
     ) {
-        val stroke = 1.5.dp.toPx()
         val c = Offset(this.size.width / 2f, this.size.height / 2f)
-        val r = this.size.minDimension / 2f
-        drawCircle(color, radius = r * 0.42f, center = c, style = Stroke(stroke))
-        for (i in 0 until 8) {
-            val angle = i * Math.PI / 4.0
-            val from = Offset(
-                c.x + (r * 0.62f * cos(angle)).toFloat(),
-                c.y + (r * 0.62f * sin(angle)).toFloat(),
-            )
-            val to = Offset(
-                c.x + (r * 0.92f * cos(angle)).toFloat(),
-                c.y + (r * 0.92f * sin(angle)).toFloat(),
-            )
-            drawLine(color, from, to, strokeWidth = stroke, cap = StrokeCap.Round)
+        val r = this.size.minDimension / 2f - 1.dp.toPx()
+        // True crescent (path difference), so it sits on any background.
+        val disc = Path().apply {
+            addOval(androidx.compose.ui.geometry.Rect(c.x - r, c.y - r, c.x + r, c.y + r))
         }
+        val bite = Path().apply {
+            val bc = Offset(c.x + r * 0.46f, c.y - r * 0.26f)
+            val br = r * 0.86f
+            addOval(androidx.compose.ui.geometry.Rect(bc.x - br, bc.y - br, bc.x + br, bc.y + br))
+        }
+        val crescent = Path().apply {
+            op(disc, bite, androidx.compose.ui.graphics.PathOperation.Difference)
+        }
+        drawPath(crescent, color)
     }
 }
 

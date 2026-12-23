@@ -80,107 +80,171 @@ data class WorksheetType(
     val group: String,
     val minutes: Int,
     val prompts: List<String>,
-)
+    /** Original element ids (q1..; Socratic skips q6). Empty = q1..qn. */
+    val elementIds: List<String> = emptyList(),
+    /** Original per-element description/hint, aligned with [prompts]. */
+    val promptHints: List<String> = emptyList(),
+) {
+    fun elementId(index: Int): String = elementIds.getOrElse(index) { "q${index + 1}" }
+    fun promptHint(index: Int): String = promptHints.getOrElse(index) { "" }
+}
 
-/** 14 schema types from the original + sentence completion + ADHD planner. */
+/**
+ * Exact embedded schemas recovered from the original bundle: 12 sentence-
+ * completion types + ABC Model (5) + Behavioral Action (5), element titles and
+ * descriptions verbatim. Our ids stay stable (examining_evidence, manage_stress,
+ * prepare_negative_emotions, distractions_cope) so saved rows/plans keep working.
+ * sentence_completion and adhd_planner are authored extras. Descriptions are
+ * ours where the original text was off-topic copy-paste (self-esteem,
+ * distractions, prepare-for-negative-emotions). Completion requires every
+ * element non-empty; no mood before/after wrap on generic worksheets.
+ */
 val WORKSHEETS: List<WorksheetType> = listOf(
     WorksheetType("thought_record", "Thought Record", "Catch an unhelpful thought and examine it like a kind scientist.", "For anxious thoughts", 8, listOf(
-        "What was the situation? Where were you, who was there, what happened?",
-        "What went through your mind? Write the exact thought.",
-        "What emotions did you feel, and how strong (0–100)?",
-        "What is the evidence for this thought?",
-        "What is the evidence against it? What would you tell a friend?",
-        "What is a more balanced thought, and how do you feel now?",
+        "Situation - What happened?",
+        "Thought - What did you think at that moment?",
+        "Emotion - How did you feel?",
+        "Behavior - What did you do?",
+        "Physical Sensations - What did you feel in your body?",
+        "Alternate Thought - What might be another interpretation of this situation?",
+    ), promptHints = listOf(
+        "Describe the situation that led to unwanted emotions or behaviors. Record only the facts of what happened, without any interpretation.",
+        "Thoughts are like an inner monologue. They can be statements or questions.",
+        "Write a single word or a description of a feeling. If your feelings changed throughout the experience, describe that process.",
+        "Record what you did in response to the situation.",
+        "Describe if you experienced tension, fatigue, shaking, physical irritability, pain or feeling nauseous.",
+        "What's a different thought you could've had? The goal isn't to be overly positive—you just want to be fair.",
     )),
-    WorksheetType("abc_model", "ABC Model", "Separate the event, your beliefs about it, and the consequences.", "For anxious thoughts", 7, listOf(
-        "A — Activating event: what actually happened, facts only?",
-        "B — Beliefs: what did you tell yourself about it?",
-        "C — Consequences: how did you feel and what did you do?",
-        "Which belief was most unhelpful or exaggerated?",
-        "What is a more helpful belief you could practise instead?",
+    WorksheetType("abc_model", "ABC Model", "See how thoughts, feelings, and actions connect.", "For anxious thoughts", 7, listOf(
+        "Activating Event - What happened?",
+        "Beliefs/Thoughts - What went through your mind?",
+        "Consequences - What were your emotions and actions?",
+        "Alternative Belief - What's another way to think about this?",
+        "New Consequences - How might you feel/act with this new thought?",
+    ), promptHints = listOf(
+        "Describe the specific situation that triggered your response. Only include facts, not interpretations.",
+        "Record your automatic thoughts, assumptions, and interpretations about the event.",
+        "Note both your emotional response and what you did as a result.",
+        "Try to find a more balanced or realistic thought about the situation.",
+        "Consider how different thoughts might lead to different emotions and behaviors.",
     )),
     WorksheetType("challenging_anxious_thoughts", "Challenging Anxious Thoughts", "Question anxious predictions before they run the day.", "For anxious thoughts", 5, listOf(
-        "What is the anxious prediction, exactly?",
-        "How likely is it really, from 0–100%? What has happened before?",
-        "If it did happen, how would you cope, step by step?",
+        "What are you recently feeling anxious about?",
+        "If your anxious thought come true, what is the worst that could happen?",
+        "If your thought does come true, would it still matter one week? One month? One year?",
     )),
-    WorksheetType("examining_evidence", "Examining the Evidence", "Put a worrying thought on trial, fairly.", "For anxious thoughts", 6, listOf(
-        "Write the thought as a clear statement.",
-        "Evidence that supports it (facts, not feelings):",
-        "Evidence that does not support it:",
-        "Verdict: what is the fairest conclusion?",
+    WorksheetType("examining_evidence", "Examining The Evidence", "Put a worrying thought on trial, fairly.", "For anxious thoughts", 6, listOf(
+        "What negative or unhelpful thought have you had recently?",
+        "What evidence supports that your thought might be true?",
+        "What evidence supports that your thought might not be true?",
+        "Considering all the evidences, what is another perspective to think about your negative thought?",
     )),
     WorksheetType("identify_triggers", "Identify Triggers", "Find the situations that reliably set off difficult feelings.", "For anxious thoughts", 5, listOf(
-        "When did you last feel this way? What was happening just before?",
-        "What do those moments have in common (place, people, time, body state)?",
-        "What is one small change that could make the next trigger easier?",
+        "What is something that triggers a strong negative emotional reaction in yourself?",
+        "How does this trigger affect your thoughts and actions?",
+        "What strategies can you use to cope with or reduce the impact of this trigger?",
     )),
-    WorksheetType("socratic_questions", "Socratic Questions", "Eleven gentle questions that loosen a stuck thought.", "For anxious thoughts", 12, listOf(
-        "What is the thought you want to examine?",
-        "What evidence supports it?",
-        "What evidence goes against it?",
-        "Is there another way to look at this situation?",
-        "What is the worst that could realistically happen?",
-        "What is the best that could happen?",
-        "What is most likely to happen?",
-        "If the worst happened, how would you cope?",
-        "What would you tell a friend thinking this?",
-        "How will this feel in a week, a month, a year?",
-        "What is a more balanced way to see it now?",
+    WorksheetType("socratic_questions", "Socratic Questioning", "Question your thoughts with guided reflection.", "For anxious thoughts", 12, listOf(
+        "What is the evidence for this thought? Against it?",
+        "Am I basing this thought on facts, or on feelings?",
+        "Is this thought black and white, when reality is more complicated?",
+        "Could I be misinterpreting the evidence? Am I making any assumptions?",
+        "Might other people have different interpretations of this same situation? What are they?",
+        "Am I looking at all the evidence, or just what supports my thought?",
+        "Could my thought be exaggeration of what's true?",
+        "Am I having this thought out of habit, or do the facts support it?",
+        "Is my thought a likely scenario, or is it the worst case scenario?",
+        "What will matter a year from now? What about five years from now?",
+        "If my friend were in this situation, what would I tell them?",
+    ), elementIds = listOf("q1", "q2", "q3", "q4", "q5", "q7", "q8", "q9", "q10", "q11", "q12"),
+        promptHints = listOf(
+            "",
+            "Ask yourself — is this coming from what I know, or how I feel right now?",
+            "",
+            "Are you jumping to conclusions or filling in gaps without enough facts?",
+            "Imagine how someone else might see this — could their view be different?",
+            "Try to consider everything — not only what fits your current belief.",
+            "Check if your thought makes things seem worse or bigger than they really are.",
+            "Is this a pattern of thinking you often fall into, or is it truly based on facts?",
+            "",
+            "Zoom out — will this still affect you in the long run?",
+            "Step outside yourself. What advice would you give to someone you care about?",
+        )),
+    WorksheetType("keeping_thought_as_thought", "Keeping Thought As Thought", "Thoughts are mental events, not facts or commands.", "For overthinking", 6, listOf(
+        "Write down a distressing thought you had recently:",
+        "Now write the same thought filling the blank part:",
+        "Do the same with this blank:",
+        "Now write the same thought filling the blank part:",
+        "How do you feel about the distressing thought now?",
+    ), promptHints = listOf(
+        "",
+        "I am aware that ...",
+        "I have noticed ...",
+        "I am having the thought that ...",
+        "",
     )),
-    WorksheetType("keeping_thought_as_thought", "Keeping Thought as Thought", "Thoughts are mental events, not facts or commands.", "For overthinking", 6, listOf(
-        "Write the sticky thought exactly as it appears.",
-        "Rewrite it: 'I am having the thought that…' — notice the distance.",
-        "What does this thought want you to do or avoid?",
-        "What matters to you here, underneath the noise?",
-        "What small step fits your values, thought or no thought?",
+    WorksheetType("distractions_cope", "Using Distractions to Cope", "Build a menu of healthy ways to shift attention.", "For low days", 5, listOf(
+        "What is a situation in which you automatically seek distractions in response to rapidly escalating emotions?",
+        "Are distractions in alignment with your values in this situation, or are there better ways to react?",
+        "What are the distractions you usually lean on? Are they effective?",
+        "Are there healthier distractions you can cultivate in your life?",
+    ), promptHints = listOf(
+        "Reflect on recent experiences and identify patterns.",
+        "Think about the short-term and long-term consequences of using distractions.",
+        "Reflect on whether these distractions are truely helping you cope or just delaying the inevitable.",
+        "Consider activities that align with your values and goals.",
     )),
-    WorksheetType("distractions_cope", "Distractions to Cope", "Build a menu of healthy ways to shift attention.", "For low days", 5, listOf(
-        "When do you most need a distraction that actually helps?",
-        "Which activities absorb you in a good way (move, make, connect, senses)?",
-        "What could you prepare in advance so it is easy to start?",
-        "Which one will you try next time, and when?",
-    )),
-    WorksheetType("behavioral_action", "Behavioral Action", "Small actions first; motivation often follows.", "For low days", 6, listOf(
-        "What have you been avoiding or putting off?",
-        "What is the smallest visible first step (under 10 minutes)?",
-        "When exactly will you do it, and where?",
-        "What might get in the way, and how will you handle it?",
-        "Afterwards: what did you notice about mood and energy?",
+    WorksheetType("behavioral_action", "Behavioral Action", "Boost your mood through positive actions.", "For low days", 6, listOf(
+        "List Activities You Enjoy",
+        "List Responsibilities You've Been Avoiding",
+        "Which activity or responsibility did you complete?",
+        "How do you feel before the activity?",
+        "How do you feel after completing the activity?",
+    ), promptHints = listOf(
+        "Write down up to 3 activities that make you feel good.",
+        "Write down up to 3 responsibilities you want to take care of.",
+        "Select the task you've completed today.",
+        "Rate your mood before beginning this activity: depression, pleasure, and achievement right now (0–8 each). The Behavioural Activation planner in Tools records these as buttons.",
+        "Reflect on your mood after finishing the activity: depression, pleasure, and achievement (0–8 each).",
     )),
     WorksheetType("challenge_avoidance", "Challenge Avoidance", "Approach feared things gradually and safely.", "For anxious thoughts", 7, listOf(
-        "What are you avoiding, and what do you fear will happen?",
-        "Build a ladder: easiest version to hardest version.",
-        "Which rung will you try first, and when?",
-        "Afterwards: what actually happened? What did you learn?",
+        "What painful thoughts, feelings, or sensations showed up today?",
+        "What did you do to escape, avoid, or get rid of them?",
+        "What did it cost you? Think health, relationship, time, suffering",
+        "What could you do differently next time?",
     )),
     WorksheetType("manage_stress", "Manage Your Stress", "Map your stress load and lighten it deliberately.", "For focus", 8, listOf(
-        "What is taking most of your energy right now?",
-        "Which parts can you influence, and which can you not?",
-        "What is your body telling you (sleep, tension, appetite)?",
-        "What has helped you recover before?",
-        "What will you say no to, delay, or simplify this week?",
-        "What is one restorative thing you will schedule?",
+        "What are you currently stressed about?",
+        "What is the source of your stress?",
+        "What is this stress telling you? Any lessons to be learnt?",
+        "What is within your control that you can change?",
+        "What is out of your control that you can accept or let go of?",
+        "What is one thing you can do right now to reduce your stress?",
     )),
     WorksheetType("positive_reframing", "Positive Reframing", "Find the fair, useful angle without pretending.", "For low days", 5, listOf(
-        "Describe the situation that is bothering you.",
-        "What is your current interpretation of it?",
-        "What else could it mean? What is the kindest fair reading?",
-        "What can this teach you, or make possible?",
+        "What negative thought or feeling are you currently having?",
+        "What are some benefits of thinking or feeling this way?",
+        "How might this thought or feeling help you in some way?",
+        "What does this thought or feeling show about you and your values that is positive? Meaningful? Amazing?",
     )),
     WorksheetType("prepare_negative_emotions", "Prepare for Negative Emotions", "Plan for hard moments before they arrive.", "For low days", 5, listOf(
-        "Which difficult emotion tends to catch you off guard?",
-        "What usually triggers it, and what are the early signs?",
-        "What is your plan for the first ten minutes next time?",
+        "Describe a situation that is likely to prompt unpleasant emotions.",
+        "Decide what coping or problem-solving skill you want to use in this situation.",
+        "How exactly will you cope with the situation and with your emotions",
+    ), promptHints = listOf(
+        "",
+        "Choose a skill that has been helpful in the past or one you'd like to try.",
+        "",
     )),
-    WorksheetType("self_esteem", "Self-Esteem", "Collect evidence of your worth and capability.", "For low days", 8, listOf(
-        "Write three things you handled reasonably well recently, however small.",
-        "What would someone who cares about you say are your strengths?",
-        "Which harsh self-judgment shows up most? Where did it come from?",
-        "What is a fairer, evidence-based view of yourself?",
-        "What is one kind thing you can do for yourself today?",
-        "Finish: 'I deserve care and respect because…'",
+    WorksheetType("self_esteem", "Self Esteem", "Collect evidence of your worth and capability.", "For low days", 8, listOf(
+        "I was really happy when...",
+        "Something that my friends like about me is...",
+        "I'm proud of...",
+        "My family was happy when I...",
+        "In school, I'm good at...",
+        "Something that makes me unique is...",
     )),
+    // Authored extras (not in the original embedded schemas).
     WorksheetType("sentence_completion", "Sentence Completion", "Finish the stems honestly; notice what surfaces.", "For focus", 6, listOf(
         "Right now, I feel…",
         "What I need most today is…",
@@ -201,7 +265,108 @@ val WORKSHEETS: List<WorksheetType> = listOf(
 fun worksheetById(id: String): WorksheetType = WORKSHEETS.firstOrNull { it.id == id } ?: WORKSHEETS.first()
 
 val MOOD_LABELS = listOf("Terrible", "Bad", "Okay", "Good", "Very Good")
-val EMOTION_TAGS = listOf("Happy", "Sad", "Anxious", "Angry", "Stressed", "Tired", "Neutral", "Calm")
+
+/** One exact mood-catalog option: stable [key] is stored, [label] is shown. */
+data class MoodOption(
+    val key: String,
+    val label: String,
+    val emoji: String,
+    val classification: String = "", // positive | negative | ""
+)
+
+/**
+ * One exact mood section. [fieldKey] matches the original payload field
+ * (note the original's "symptomps" spelling is kept for the field key only).
+ * [maxSelection] 999 = uncapped, as embedded.
+ */
+data class MoodSection(
+    val fieldKey: String,
+    val title: String,
+    val maxSelection: Int,
+    val options: List<MoodOption>,
+) {
+    val keys: Set<String> get() = options.map { it.key }.toSet()
+    fun labelFor(key: String): String = options.firstOrNull { it.key == key }?.label ?: key
+}
+
+/** Exact embedded mood catalog: 22 emotions (max 3), 12 triggers (max 3),
+ *  sleep (max 1), 4 mindful activities (uncapped), 17 symptoms (max 2). */
+val MOOD_SECTIONS: List<MoodSection> = listOf(
+    MoodSection("emotions", "Emotions", 3, listOf(
+        MoodOption("excited", "Excited", "😆", "positive"),
+        MoodOption("relaxed", "Relaxed", "😌", "positive"),
+        MoodOption("grateful", "Grateful", "😊", "positive"),
+        MoodOption("content", "Content", "🙂", "positive"),
+        MoodOption("motivated", "Motivated", "😊", "positive"),
+        MoodOption("proud", "Proud", "😎", "positive"),
+        MoodOption("satisfied", "Satisfied", "😌", "positive"),
+        MoodOption("energized", "Energized", "⚡", "positive"),
+        MoodOption("happy", "Happy", "😍", "positive"),
+        MoodOption("loving", "Loving", "❤️", "positive"),
+        MoodOption("sad", "Sad", "😢", "negative"),
+        MoodOption("stressed", "Stressed", "😰", "negative"),
+        MoodOption("not_sure", "Not sure", "🤔", "negative"),
+        MoodOption("tired", "Tired", "😴", "negative"),
+        MoodOption("angry", "Angry", "😡", "negative"),
+        MoodOption("hopeless", "Hopeless", "😞", "negative"),
+        MoodOption("panicking", "Panicking", "😱", "negative"),
+        MoodOption("exhausted", "Exhausted", "😫", "negative"),
+        MoodOption("down", "Down", "😔", "negative"),
+        MoodOption("anxious", "Anxious", "😟", "negative"),
+        MoodOption("frustrated", "Frustrated", "😤", "negative"),
+        MoodOption("unmotivated", "Unmotivated", "😕", "negative"),
+    )),
+    MoodSection("trigger", "Triggers", 3, listOf(
+        MoodOption("myself", "Myself", "🙂"),
+        MoodOption("work", "Work", "💼"),
+        MoodOption("relationship", "Relationship", "❤️"),
+        MoodOption("family", "Family", "👨‍👩‍👧‍👦"),
+        MoodOption("friends", "Friends", "👯‍♀️"),
+        MoodOption("sleep", "Sleep", "🌙"),
+        MoodOption("health", "Health", "❤️‍🩹"),
+        MoodOption("food", "Food", "🍕"),
+        MoodOption("exercise", "Exercise", "🏋️‍♂️"),
+        MoodOption("finance", "Finance", "💰"),
+        MoodOption("home", "Home", "🏠"),
+        MoodOption("hobbies", "Hobbies", "🎮"),
+    )),
+    MoodSection("sleep", "Sleep", 1, listOf(
+        MoodOption("poor", "Poor", "😴"),
+        MoodOption("okay", "Okay", "😌"),
+        MoodOption("good", "Good", "🙂"),
+        MoodOption("awesome", "Awesome", "😃"),
+    )),
+    MoodSection("mindful_activity", "Mindful Activity", 999, listOf(
+        MoodOption("meditation", "Meditation", "🧘"),
+        MoodOption("reading", "Reading", "📖"),
+        MoodOption("exercise", "Exercise", "🏋️‍♂️"),
+        MoodOption("walking", "Walking", "🚶‍♀️"),
+    )),
+    MoodSection("symptomps", "Symptoms", 2, listOf(
+        MoodOption("panic_attacks", "Panic attacks", "😱", "negative"),
+        MoodOption("constant_sadness", "Constant sadness", "😢", "negative"),
+        MoodOption("mood_swings", "Mood swings", "🌦️", "negative"),
+        MoodOption("self_harming", "Self-harming", "😱", "negative"),
+        MoodOption("isolation", "Isolation", "🧍‍♂️", "negative"),
+        MoodOption("thinking_circles", "Thinking circles", "🔄", "negative"),
+        MoodOption("low_sex_drive", "Low sex drive", "❓", "negative"),
+        MoodOption("easily_distracted", "Easily distracted", "👀", "negative"),
+        MoodOption("anxious_thoughts", "Anxious thoughts", "🤯", "negative"),
+        MoodOption("forgot_to_eat", "Forgot to eat", "❌", "negative"),
+        MoodOption("fasting", "Fasting", "🍽️", "negative"),
+        MoodOption("full_meal", "Full meal", "🍔", "negative"),
+        MoodOption("junk_food", "Junk food", "🍟", "negative"),
+        MoodOption("snack", "Snack", "🍩", "negative"),
+        MoodOption("caffeinated_drink", "Caffeinated drink", "☕", "negative"),
+        MoodOption("medication", "Medication", "💊", "negative"),
+        MoodOption("supplement", "Supplement", "🩹", "negative"),
+    )),
+)
+
+fun moodSection(fieldKey: String): MoodSection = MOOD_SECTIONS.first { it.fieldKey == fieldKey }
+
+/** Legacy alias: emotion labels (old 8-tag UI stored labels in `tags`). */
+val EMOTION_TAGS: List<String> = moodSection("emotions").options.map { it.label }
 
 data class Activity(val title: String, val minutes: Int, val effort: String, val category: String)
 
