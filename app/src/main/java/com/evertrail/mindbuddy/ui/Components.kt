@@ -176,13 +176,13 @@ fun FlatRow(
     trailing: String? = null,
     icon: ImageVector? = null,
     done: Boolean = false,
-    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     chevron: Boolean = false,
     showDivider: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val fill by animateColorAsState(

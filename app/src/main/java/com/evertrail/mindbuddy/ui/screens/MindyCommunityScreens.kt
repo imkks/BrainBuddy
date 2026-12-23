@@ -6,33 +6,45 @@ import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,16 +56,35 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.evertrail.mindbuddy.data.COMMUNITY_CATEGORIES
+import com.evertrail.mindbuddy.data.ChatEntity
 import com.evertrail.mindbuddy.data.Snapshot
+import com.evertrail.mindbuddy.domain.Crisis
+import com.evertrail.mindbuddy.ui.theme.MindElevation
+import com.evertrail.mindbuddy.ui.theme.MindIconSize
+import com.evertrail.mindbuddy.ui.theme.MindRadius
+import com.evertrail.mindbuddy.ui.theme.MindSpacing
+import com.evertrail.mindbuddy.ui.theme.MindTheme
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+/**
+ * Mindy chat — calm paper journal. Quiet sage-tint user bubbles, flat
+ * hairline assistant bubbles, no amber on this screen. Mindy is local and
+ * scripted (see ScriptedMindyService); crisis detection lives there and its
+ * verbatim response is styled, never reworded, below.
+ */
 @Composable
 fun MindyScreen(vm: AppViewModel, snap: Snapshot, navigate: (Screen) -> Unit) {
     val context = LocalContext.current
@@ -82,30 +113,53 @@ fun MindyScreen(vm: AppViewModel, snap: Snapshot, navigate: (Screen) -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
-        Spacer(Modifier.height(16.dp))
+    Column(
+        Modifier
+            .fillMaxSize()
+            .imePadding()
+            .padding(horizontal = MindSpacing.pageMargin)
+            .entrance(),
+    ) {
+        Spacer(Modifier.height(MindSpacing.md))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Mindy", style = MaterialTheme.typography.headlineMedium)
                 Text(
                     "Local CBT companion · not a therapist · unlimited, free",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MindTheme.colors.textMuted,
                 )
             }
-            IconButton(onClick = { speakReplies = !speakReplies }, modifier = Modifier.size(48.dp)) {
+            IconButton(
+                onClick = { speakReplies = !speakReplies },
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = if (speakReplies) MindTheme.colors.sageTint
+                    else Color.Transparent,
+                ),
+                modifier = Modifier.size(MindSpacing.touchTarget),
+            ) {
                 Icon(
                     Icons.Filled.PlayArrow,
-                    contentDescription = if (speakReplies) "Stop speaking replies" else "Speak replies aloud",
+                    contentDescription = if (speakReplies) "Stop speaking replies"
+                    else "Speak replies aloud",
                     tint = if (speakReplies) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    else MindTheme.colors.textMuted,
+                    modifier = Modifier.size(MindIconSize.large),
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(MindSpacing.sm))
+        HairlineDivider()
+
         if (snap.chats.isEmpty()) {
-            Column(Modifier.weight(1f)) {
-                Spacer(Modifier.height(24.dp))
+            Column(
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Spacer(Modifier.height(MindSpacing.xl))
+                SproutIllustration(Modifier.size(72.dp))
+                Spacer(Modifier.height(MindSpacing.md))
                 Text(
                     "Hi${if (snap.profile.name.isNotBlank()) ", ${snap.profile.name}" else ""} — I'm Mindy. " +
                         "I can help you notice thoughts, plan small steps, and practise CBT skills. " +
@@ -113,45 +167,70 @@ fun MindyScreen(vm: AppViewModel, snap: Snapshot, navigate: (Screen) -> Unit) {
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 SectionTitle("Try one of these")
-                FlatRow("I'm feeling anxious") { vm.act { sendChat(vm.today, "I'm feeling anxious") } }
-                FlatRow("I keep overthinking") { vm.act { sendChat(vm.today, "I keep overthinking") } }
-                FlatRow("Open a thought record", "Step-by-step worksheet") {
-                    navigate(Screen.WorksheetPlayer("thought_record"))
-                }
-                FlatRow("Grounding: 5-4-3-2-1", "Name 5 things you see, 4 you hear, 3 you feel…") {
-                    vm.act { sendChat(vm.today, "I need grounding, I feel overwhelmed") }
-                }
+                // Named onClick: FlatRow's last parameter is trailingContent,
+                // so a trailing lambda would not bind to onClick.
+                FlatRow("I'm feeling anxious", onClick = {
+                    vm.act { sendChat(vm.today, "I'm feeling anxious") }
+                })
+                FlatRow("I keep overthinking", onClick = {
+                    vm.act { sendChat(vm.today, "I keep overthinking") }
+                })
+                FlatRow(
+                    "Open a thought record", "Step-by-step worksheet", chevron = true,
+                    onClick = { navigate(Screen.WorksheetPlayer("thought_record")) },
+                )
+                FlatRow(
+                    "Grounding: 5-4-3-2-1",
+                    "Name 5 things you see, 4 you hear, 3 you feel…",
+                    onClick = {
+                        vm.act { sendChat(vm.today, "I need grounding, I feel overwhelmed") }
+                    },
+                )
             }
         } else {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(vertical = MindSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(MindSpacing.sm),
             ) {
-                items(snap.chats, key = { it.id }) { chat ->
-                    val isUser = chat.role == "user"
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isUser) MaterialTheme.colorScheme.secondaryContainer
-                            else MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.widthIn(max = 300.dp),
-                        ) {
-                            Text(
-                                chat.text,
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            )
-                        }
-                    }
+                itemsIndexed(snap.chats, key = { _, chat -> chat.id }) { index, chat ->
+                    // One muted time under the last message of each minute run.
+                    val next = snap.chats.getOrNull(index + 1)
+                    val showTime = next == null ||
+                        next.createdAt / 60_000 != chat.createdAt / 60_000
+                    ChatBubble(
+                        chat = chat,
+                        showTime = showTime,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(MindMotion.standardMs, easing = MindMotion.easing),
+                            placementSpec = tween(MindMotion.standardMs, easing = MindMotion.easing),
+                        ),
+                    )
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(MindSpacing.xs),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(vertical = MindSpacing.xs),
+            ) {
+                SuggestionChip("Open a thought record") {
+                    navigate(Screen.WorksheetPlayer("thought_record"))
+                }
+                SuggestionChip("Grounding: 5-4-3-2-1") {
+                    vm.act { sendChat(vm.today, "I need grounding, I feel overwhelmed") }
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+
+        HairlineDivider()
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(MindSpacing.xxs),
+            modifier = Modifier.padding(vertical = MindSpacing.sm),
+        ) {
             IconButton(
                 onClick = {
                     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -161,18 +240,35 @@ fun MindyScreen(vm: AppViewModel, snap: Snapshot, navigate: (Screen) -> Unit) {
                     }
                     runCatching { speechLauncher.launch(intent) }
                 },
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(MindSpacing.touchTarget),
             ) {
-                Icon(Icons.Filled.Call, contentDescription = "Voice input")
+                Icon(
+                    Icons.Filled.Call,
+                    contentDescription = "Voice input",
+                    tint = MindTheme.colors.textMuted,
+                    modifier = Modifier.size(MindIconSize.large),
+                )
             }
+            // Styled as QuietTextField, kept direct for maxLines.
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
                 label = { Text("Message Mindy") },
                 modifier = Modifier.weight(1f),
                 maxLines = 4,
+                shape = RoundedCornerShape(MindRadius.control),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MindTheme.colors.hairline,
+                    focusedLabelColor = MaterialTheme.colorScheme.primary,
+                    unfocusedLabelColor = MindTheme.colors.textMuted,
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    cursorColor = MaterialTheme.colorScheme.primary,
+                ),
             )
-            IconButton(
+            val sendInteraction = remember { MutableInteractionSource() }
+            FilledIconButton(
                 onClick = {
                     val text = input.trim()
                     if (text.isNotEmpty()) {
@@ -180,14 +276,147 @@ fun MindyScreen(vm: AppViewModel, snap: Snapshot, navigate: (Screen) -> Unit) {
                         vm.act { sendChat(vm.today, text) }
                     }
                 },
-                modifier = Modifier.size(48.dp),
+                enabled = input.isNotBlank(),
+                interactionSource = sendInteraction,
+                shape = RoundedCornerShape(MindRadius.control),
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    disabledContentColor = MindTheme.colors.textMuted,
+                ),
+                modifier = Modifier
+                    .size(MindSpacing.touchTarget)
+                    .pressFeedback(sendInteraction),
             ) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send",
-                    tint = MaterialTheme.colorScheme.primary)
+                Icon(
+                    Icons.AutoMirrored.Filled.Send,
+                    contentDescription = "Send",
+                    modifier = Modifier.size(MindIconSize.standard),
+                )
             }
         }
-        Spacer(Modifier.height(12.dp))
     }
+}
+
+/**
+ * One message. User: quiet sage tint. Mindy: flat surface-low with a
+ * hairline. The crisis response (verbatim [Crisis.RESPONSE] from the local
+ * service) gets a pine border and a plain label so the helplines stay the
+ * most legible thing on screen; its words are never altered here.
+ */
+@Composable
+private fun ChatBubble(chat: ChatEntity, showTime: Boolean, modifier: Modifier = Modifier) {
+    val isUser = chat.role == "user"
+    val isCrisis = !isUser && chat.text == Crisis.RESPONSE
+    val shape = RoundedCornerShape(
+        topStart = MindRadius.card,
+        topEnd = MindRadius.card,
+        bottomEnd = if (isUser) 4.dp else MindRadius.card,
+        bottomStart = if (isUser) MindRadius.card else 4.dp,
+    )
+    Column(
+        modifier.fillMaxWidth(),
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
+    ) {
+        Surface(
+            shape = shape,
+            color = when {
+                isUser -> MindTheme.colors.sageTint
+                isCrisis -> MindTheme.colors.sageTint
+                else -> MaterialTheme.colorScheme.surfaceContainerLow
+            },
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = when {
+                isUser -> null
+                isCrisis -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                else -> BorderStroke(1.dp, MindTheme.colors.hairline)
+            },
+            shadowElevation = MindElevation.flat,
+            modifier = Modifier
+                .widthIn(max = if (isCrisis) 340.dp else 320.dp)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = when {
+                        isUser -> "You: ${chat.text}"
+                        isCrisis -> "Mindy, support right now: ${chat.text}"
+                        else -> "Mindy: ${chat.text}"
+                    }
+                },
+        ) {
+            Column(Modifier.padding(horizontal = MindSpacing.md, vertical = MindSpacing.sm)) {
+                if (isCrisis) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(MindSpacing.xs),
+                    ) {
+                        LineIcon(
+                            Icons.Filled.Call,
+                            contentDescription = null,
+                            size = MindIconSize.small,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            "Support right now",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Spacer(Modifier.height(MindSpacing.xs))
+                }
+                Text(chat.text, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+        if (showTime) {
+            Text(
+                formatChatTime(chat.createdAt),
+                style = MaterialTheme.typography.bodySmall,
+                color = MindTheme.colors.textMuted,
+                modifier = Modifier.padding(
+                    start = if (isUser) 0.dp else MindSpacing.xxs,
+                    end = if (isUser) MindSpacing.xxs else 0.dp,
+                    top = MindSpacing.xxs,
+                ),
+            )
+        }
+    }
+}
+
+/** Action chip (not a toggle): hairline, 48dp target, quiet press feedback. */
+@Composable
+private fun SuggestionChip(label: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Surface(
+        shape = RoundedCornerShape(MindRadius.chip),
+        color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MindTheme.colors.hairline),
+        shadowElevation = MindElevation.flat,
+        modifier = Modifier
+            .heightIn(min = MindSpacing.touchTarget)
+            .clip(RoundedCornerShape(MindRadius.chip))
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .pressFeedback(interaction),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = MindSpacing.sm),
+            )
+        }
+    }
+}
+
+/** "14:32" today, "3 Dec, 14:32" before that. Real message time, muted. */
+private fun formatChatTime(millis: Long): String {
+    val zoned = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
+    val pattern = if (zoned.toLocalDate() == LocalDate.now()) "HH:mm" else "d MMM, HH:mm"
+    return zoned.format(DateTimeFormatter.ofPattern(pattern))
 }
 
 // Parked: no tab/route reaches Community (see App.kt). Kept intact for a future
