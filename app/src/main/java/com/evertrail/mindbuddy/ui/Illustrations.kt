@@ -55,8 +55,8 @@ fun JournalPlantIllustration(
         // The garden's edge: a soft hill band the journal and pot rest on.
         val hill = Path().apply {
             moveTo(x(0.02f), y(0.92f))
-            quadraticBezierTo(x(0.30f), y(0.78f), x(0.55f), y(0.86f))
-            quadraticBezierTo(x(0.78f), y(0.93f), x(0.98f), y(0.84f))
+            quadraticTo(x(0.30f), y(0.78f), x(0.55f), y(0.86f))
+            quadraticTo(x(0.78f), y(0.93f), x(0.98f), y(0.84f))
             lineTo(x(0.98f), y(0.98f))
             lineTo(x(0.02f), y(0.98f))
             close()
@@ -71,8 +71,8 @@ fun JournalPlantIllustration(
             .forEach { (c, s) ->
                 val wings = Path().apply {
                     moveTo(c.x - s, c.y)
-                    quadraticBezierTo(c.x - s * 0.4f, c.y - s * 0.55f, c.x, c.y)
-                    quadraticBezierTo(c.x + s * 0.4f, c.y - s * 0.55f, c.x + s, c.y)
+                    quadraticTo(c.x - s * 0.4f, c.y - s * 0.55f, c.x, c.y)
+                    quadraticTo(c.x + s * 0.4f, c.y - s * 0.55f, c.x + s, c.y)
                 }
                 drawPath(wings, muted.copy(alpha = 0.7f), style = Stroke(stroke, cap = StrokeCap.Round))
             }
@@ -84,16 +84,16 @@ fun JournalPlantIllustration(
         val pageDip = y(0.035f)
         val leftPage = Path().apply {
             moveTo(bookLeft, bookTop + pageDip)
-            quadraticBezierTo((bookLeft + spineX) / 2f, bookTop - pageDip, spineX, bookTop + pageDip)
+            quadraticTo((bookLeft + spineX) / 2f, bookTop - pageDip, spineX, bookTop + pageDip)
             lineTo(spineX, bookBottom)
-            quadraticBezierTo((bookLeft + spineX) / 2f, bookBottom - pageDip, bookLeft, bookBottom - pageDip * 0.4f)
+            quadraticTo((bookLeft + spineX) / 2f, bookBottom - pageDip, bookLeft, bookBottom - pageDip * 0.4f)
             close()
         }
         val rightPage = Path().apply {
             moveTo(spineX, bookTop + pageDip)
-            quadraticBezierTo((spineX + bookRight) / 2f, bookTop - pageDip, bookRight, bookTop + pageDip)
+            quadraticTo((spineX + bookRight) / 2f, bookTop - pageDip, bookRight, bookTop + pageDip)
             lineTo(bookRight, bookBottom - pageDip * 0.4f)
-            quadraticBezierTo((spineX + bookRight) / 2f, bookBottom - pageDip, spineX, bookBottom)
+            quadraticTo((spineX + bookRight) / 2f, bookBottom - pageDip, spineX, bookBottom)
             close()
         }
         drawPath(leftPage, sage.copy(alpha = 0.55f))
@@ -160,8 +160,8 @@ fun JournalPlantIllustration(
         fun leaf(tipX: Float, tipY: Float, ctrlX: Float, ctrlY: Float, baseY: Float) {
             val leaf = Path().apply {
                 moveTo(potCx, baseY)
-                quadraticBezierTo(ctrlX, ctrlY, tipX, tipY)
-                quadraticBezierTo(ctrlX, baseY - y(0.01f), potCx, baseY)
+                quadraticTo(ctrlX, ctrlY, tipX, tipY)
+                quadraticTo(ctrlX, baseY - y(0.01f), potCx, baseY)
                 close()
             }
             drawPath(leaf, sage)
@@ -201,8 +201,8 @@ fun SproutIllustration(
         // Hill the pot sits on, dotted path arriving, one small amber sun.
         val hill = Path().apply {
             moveTo(x(0.04f), y(0.94f))
-            quadraticBezierTo(x(0.35f), y(0.82f), x(0.62f), y(0.90f))
-            quadraticBezierTo(x(0.82f), y(0.96f), x(0.96f), y(0.88f))
+            quadraticTo(x(0.35f), y(0.82f), x(0.62f), y(0.90f))
+            quadraticTo(x(0.82f), y(0.96f), x(0.96f), y(0.88f))
             lineTo(x(0.96f), y(1f))
             lineTo(x(0.04f), y(1f))
             close()
@@ -250,8 +250,8 @@ fun SproutIllustration(
         fun leaf(tipX: Float, tipY: Float, baseY: Float) {
             val leaf = Path().apply {
                 moveTo(cx, baseY)
-                quadraticBezierTo(tipX, baseY - y(0.04f), tipX, tipY)
-                quadraticBezierTo(cx + (tipX - cx) * 0.25f, tipY + y(0.10f), cx, baseY)
+                quadraticTo(tipX, baseY - y(0.04f), tipX, tipY)
+                quadraticTo(cx + (tipX - cx) * 0.25f, tipY + y(0.10f), cx, baseY)
                 close()
             }
             drawPath(leaf, sage)

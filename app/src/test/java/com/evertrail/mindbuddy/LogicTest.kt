@@ -1,6 +1,7 @@
 package com.evertrail.mindbuddy
 
 import com.evertrail.mindbuddy.data.AFFIRMATIONS
+import com.evertrail.mindbuddy.data.CrisisData
 import com.evertrail.mindbuddy.data.QUIZ_QUESTIONS
 import com.evertrail.mindbuddy.data.ScriptedMindyService
 import com.evertrail.mindbuddy.data.MOOD_SECTIONS
@@ -128,7 +129,9 @@ class LogicTest {
 
     @Test
     fun mindyScriptedReplies() = runBlocking {
-        val mindy = ScriptedMindyService()
+        // Pin the crisis country: the reply's helpline is locale-picked, so the
+        // default (JVM locale) made this pass locally (en-US) and fail on CI.
+        val mindy = ScriptedMindyService(crisisCountry = { CrisisData.forCountry("US") })
         assertTrue(mindy.reply(emptyList(), "I want to kill myself").contains("988"))
         assertTrue(mindy.reply(emptyList(), "I feel anxious").contains("Thought Record"))
         assertTrue(mindy.reply(emptyList(), "I keep procrastinating").contains("small"))

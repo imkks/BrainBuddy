@@ -90,7 +90,7 @@ fun MoodFaceIcon(
         val mouthY = c.y + r * 0.34f
         val mouth = Path().apply {
             moveTo(c.x - r * 0.42f, mouthY - curve * 0.6f)
-            quadraticBezierTo(c.x, mouthY + curve, c.x + r * 0.42f, mouthY - curve * 0.6f)
+            quadraticTo(c.x, mouthY + curve, c.x + r * 0.42f, mouthY - curve * 0.6f)
         }
         drawPath(mouth, color, style = Stroke(stroke, cap = StrokeCap.Round))
     }

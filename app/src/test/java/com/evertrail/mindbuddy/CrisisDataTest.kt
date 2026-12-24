@@ -29,11 +29,11 @@ class CrisisDataTest {
 
     @Test
     fun `locale country wins, language hints, unknown falls back`() {
-        assertEquals("IN", CrisisData.forLocale(Locale("en", "IN")).code)
-        assertEquals("GB", CrisisData.forLocale(Locale("en", "GB")).code)
-        assertEquals("TR", CrisisData.forLocale(Locale("tr")).code)
-        assertEquals("JP", CrisisData.forLocale(Locale("ja")).code)
-        assertEquals("INTL", CrisisData.forLocale(Locale("en", "ZZ")).code)
+        assertEquals("IN", CrisisData.forLocale(Locale.Builder().setLanguage("en").setRegion("IN").build()).code)
+        assertEquals("GB", CrisisData.forLocale(Locale.Builder().setLanguage("en").setRegion("GB").build()).code)
+        assertEquals("TR", CrisisData.forLocale(Locale.Builder().setLanguage("tr").build()).code)
+        assertEquals("JP", CrisisData.forLocale(Locale.Builder().setLanguage("ja").build()).code)
+        assertEquals("INTL", CrisisData.forLocale(Locale.Builder().setLanguage("en").setRegion("ZZ").build()).code)
         assertEquals("INTL", CrisisData.forCountry(null).code)
         assertEquals("US", CrisisData.forCountry("us").code)
     }
